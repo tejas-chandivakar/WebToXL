@@ -114,6 +114,11 @@ function colsXml(widths) {
   return `<cols>${cols.join('')}</cols>`;
 }
 
+function mergeCellsXml(refs) {
+  if (!refs.length) return '';
+  return `<mergeCells count="${refs.length}">${refs.map((r) => `<mergeCell ref="${r}"/>`).join('')}</mergeCells>`;
+}
+
 function worksheetXml(sheet, ctx, isFirst) {
   const rows = [];
   const widths = new Map();
@@ -146,6 +151,7 @@ function worksheetXml(sheet, ctx, isFirst) {
     + '<sheetFormatPr defaultRowHeight="15"/>'
     + colsXml(widths)
     + (rows.length ? `<sheetData>${rows.join('')}</sheetData>` : '<sheetData/>')
+    + mergeCellsXml(sheet._mergeRefs)
     + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
     + '</worksheet>';
 }

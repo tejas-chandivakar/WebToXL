@@ -6,8 +6,8 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 2 of 17** done (core writer + data types & number formats).
-> HTML tables, styling, formulas, charts and more are on the way.
+> Status: **Phase 3 of 17** done (core writer, data types, and HTML/JSON/CSV
+> input). Styling, formulas, charts and more are on the way.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -90,6 +90,42 @@ Format builders in `numberFormat`: `decimal`, `percent`, `currency`,
 `accounting`, `indian`, `scientific`, `fraction`. Presets by name: `integer`,
 `thousands`, `thousands2`, `percent`, `percent2`, `date`, `datetime`, `time`,
 `text`, and more.
+
+## HTML, JSON and CSV input (Phase 3)
+
+```js
+import { htmlToWorkbook, htmlToXlsx, dataToWorkbook, csvToWorkbook } from 'webtoxl';
+
+// An HTML table (a CSS selector in the browser, or a markup string anywhere):
+const wb = htmlToWorkbook('#salesTable');   // or htmlToWorkbook('<table>…</table>')
+wb.download('sales.xlsx');
+
+// colspan / rowspan become merged cells; ₹, %, and dates become real values;
+// several <table>s become several sheets (named by <caption> or data-xl-sheet).
+
+// One-liner to bytes:
+const bytes = htmlToXlsx('<table><tr><td>₹1,250</td></tr></table>');
+
+// Array of objects → sheet (header from keys, or give columns):
+dataToWorkbook(
+  [{ item: 'Milk', qty: 2, price: 52.5 }],
+  { columns: [{ key: 'price', header: 'Price', numFmt: 'currency' }] },
+).download('items.xlsx');
+
+// CSV / TSV text (auto delimiter, quotes, BOM):
+csvToWorkbook('item,price\nMilk,₹52.50').toUint8Array();
+```
+
+Per-cell control in HTML with `data-xl-*` attributes:
+
+```html
+<td data-xl-type="text">00123</td>        <!-- keep leading zeros -->
+<td data-xl-value="42">forty-two</td>      <!-- store 42, ignore the text -->
+<td data-xl-format="0.00">7</td>           <!-- force a number format -->
+<td data-xl-skip>note</td>                 <!-- leave this cell out -->
+<tr data-xl-skip>…</tr>                     <!-- leave the whole row out -->
+<table data-xl-sheet="Summary">…           <!-- name the sheet -->
+```
 
 ## Development
 

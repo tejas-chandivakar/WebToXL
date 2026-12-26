@@ -1,5 +1,5 @@
 import { Cell } from './Cell.js';
-import { decodeCell, MAX_ROWS, MAX_COLS } from '../utils/cellRef.js';
+import { decodeCell, encodeCell, MAX_ROWS, MAX_COLS } from '../utils/cellRef.js';
 import { detectType } from '../format/detect.js';
 
 const FORBIDDEN_NAME_CHARS = /[\[\]:*?/\\]/;
@@ -21,10 +21,55 @@ export class Worksheet {
   #minRow = Infinity;
   #minCol = Infinity;
 
+  /** @type {{top:number,left:number,bottom:number,right:number}[]} */
+  #merges = [];
+
   constructor(workbook, name) {
     validateSheetName(name);
     this.workbook = workbook;
     this.name = name;
+  }
+
+  /**
+   * Merges a cell range. The top-left cell keeps its value; the rest are
+   * cleared. Accepts "A1:B2" or (topRow, leftCol, bottomRow, rightCol).
+   */
+  merge(rangeOrTop, left, bottom, right) {
+    let box;
+    if (typeof rangeOrTop === 'string') {
+      const [a, b] = rangeOrTop.split(':');
+      if (!b) throw new RangeError(`Merge range needs two cells, e.g. "A1:B2" (got "${rangeOrTop}")`);
+      const tl = decodeCell(a), br = decodeCell(b);
+      box = { top: Math.min(tl.row, br.row), left: Math.min(tl.col, br.col), bottom: Math.max(tl.row, br.row), right: Math.max(tl.col, br.col) };
+    } else {
+      box = { top: rangeOrTop, left, bottom, right };
+    }
+    if (box.top === box.bottom && box.left === box.right) throw new RangeError('A merge must cover more than one cell');
+    for (const m of this.#merges) {
+      if (box.left <= m.right && box.right >= m.left && box.top <= m.bottom && box.bottom >= m.top) {
+        throw new RangeError(`Merge ${this.#rangeRef(box)} overlaps existing merge ${this.#rangeRef(m)}`);
+      }
+    }
+    this.#merges.push(box);
+    // Clear covered cells apart from the anchor, and make sure the anchor exists.
+    this.cell(box.top, box.left);
+    for (let r = box.top; r <= box.bottom; r++) {
+      for (let c = box.left; c <= box.right; c++) {
+        if (r === box.top && c === box.left) continue;
+        const existing = this.#rows.get(r)?.get(c);
+        if (existing) existing.value = null;
+      }
+    }
+    return this;
+  }
+
+  #rangeRef(box) {
+    return `${encodeCell(box.top, box.left)}:${encodeCell(box.bottom, box.right)}`;
+  }
+
+  /** @internal merge ranges as A1:B2 strings */
+  get _mergeRefs() {
+    return this.#merges.map((m) => this.#rangeRef(m));
   }
 
   rename(newName) {

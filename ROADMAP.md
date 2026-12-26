@@ -32,19 +32,26 @@ The foundation every later phase builds on.
 - [x] Dates: ISO, D/M/Y, M/D/Y, "26 Dec 2026", "December 26, 2026", with time; impossible dates stay text
 - [x] 1904 date system option
 
-## Phase 3: HTML parsing and input sources
-- [ ] `<table>` from selector, element or HTML string
-- [ ] `thead` / `tbody` / `tfoot`
-- [ ] `colspan` / `rowspan` → merged cells
-- [ ] Nested tables, hidden elements
-- [ ] Form controls (`input`, `select`, `textarea`, checkbox)
-- [ ] `<br>` → line break, rich text runs
-- [ ] `data-xl-*` declarative attributes, row/column skip
-- [ ] All tables on a page → separate sheets
-- [ ] JSON array of objects, 2D array, CSV/TSV string
-- [ ] DIV / CSS-grid / list layouts
-- [ ] Data-grid adapters (AG Grid, DataTables, Tabulator)
-- [ ] Clipboard paste HTML
+## Phase 3: HTML parsing and input sources ✅
+- [x] Zero-dependency HTML parser (works without a DOM) + real-DOM adapter
+- [x] HTML entity decoding (named + numeric)
+- [x] `<table>` from selector, element or HTML string
+- [x] `thead` / `tbody` / `tfoot`, section order, loose `<tr>`
+- [x] `colspan` / `rowspan` → merged cells, with occupancy tracking
+- [x] `<br>` → line break; whitespace normalization
+- [x] Type detection per cell (headers stay text)
+- [x] `data-xl-*` declarative attributes: type, value, format, skip (cell and row), sheet
+- [x] All tables on a page → separate sheets (caption / data-xl-sheet names)
+- [x] JSON array of objects (explicit columns + formats), 2D array
+- [x] CSV / TSV parsing (quotes, embedded newlines, auto delimiter, BOM)
+- [x] Merged-cell API on Worksheet + `<mergeCells>` in the writer
+- [ ] Nested tables, hidden elements (deferred)
+- [ ] Form controls (`input`, `select`, `textarea`, checkbox) (deferred)
+- [ ] Rich text runs inside a cell (deferred to Phase 4)
+- [ ] DIV / CSS-grid / list layouts (deferred)
+- [ ] Data-grid adapters (AG Grid, DataTables, Tabulator) (deferred)
+- [ ] Clipboard paste HTML (deferred)
+- [ ] Capturing `<a href>` (stored now; emitted in Phase 5)
 
 ## Phase 4: Styling engine (CSS → Excel)
 - [ ] Style model + de-duplication (fonts, fills, borders, xfs)

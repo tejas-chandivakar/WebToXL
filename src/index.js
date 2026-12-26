@@ -15,4 +15,24 @@ export { dateToSerial } from './utils/date.js';
 export { numberFormat, PRESETS as formatPresets, BUILTIN_FORMATS } from './format/numFmt.js';
 export { detectType, DEFAULT_PARSE_OPTIONS } from './format/detect.js';
 
-export const VERSION = '0.2.0';
+// HTML input
+import { htmlToWorkbook } from './html/build.js';
+export { htmlToWorkbook, tableToSheet, writeTableToSheet } from './html/build.js';
+export { extractTable } from './html/table.js';
+export { parseHtml, HtmlNode } from './html/parse.js';
+
+// Array / JSON / CSV input
+export {
+  dataToWorkbook,
+  csvToWorkbook,
+  parseDelimited,
+  writeAoaToSheet,
+  writeObjectsToSheet,
+} from './sources/data.js';
+
+export const VERSION = '0.3.0';
+
+/** Shortcut: HTML (selector in a browser, or markup) → .xlsx bytes. */
+export function htmlToXlsx(input, options = {}) {
+  return htmlToWorkbook(input, options).toUint8Array();
+}

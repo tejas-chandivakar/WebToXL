@@ -14,12 +14,19 @@ export {
 export { dateToSerial } from './utils/date.js';
 export { numberFormat, PRESETS as formatPresets, BUILTIN_FORMATS } from './format/numFmt.js';
 export { detectType, DEFAULT_PARSE_OPTIONS } from './format/detect.js';
+export { toArgb, toRgb, isDark } from './format/color.js';
+export {
+  normalizeFont, normalizeFill, normalizeBorder, normalizeAlignment,
+  BORDER_STYLES, HORIZONTAL_ALIGN, VERTICAL_ALIGN, PATTERN_TYPES,
+} from './format/style.js';
 
 // HTML input
 import { htmlToWorkbook } from './html/build.js';
 export { htmlToWorkbook, tableToSheet, writeTableToSheet } from './html/build.js';
 export { extractTable } from './html/table.js';
 export { parseHtml, HtmlNode } from './html/parse.js';
+export { parseInlineStyle, collectStylesheet, matchedDeclarations } from './html/css.js';
+export { cssToExcelStyle } from './html/cssToStyle.js';
 
 // Array / JSON / CSV input
 export {
@@ -30,7 +37,7 @@ export {
   writeObjectsToSheet,
 } from './sources/data.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 /** Shortcut: HTML (selector in a browser, or markup) → .xlsx bytes. */
 export function htmlToXlsx(input, options = {}) {

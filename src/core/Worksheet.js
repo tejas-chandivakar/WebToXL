@@ -1,8 +1,15 @@
 import { Cell } from './Cell.js';
-import { decodeCell, encodeCell, MAX_ROWS, MAX_COLS } from '../utils/cellRef.js';
+import { decodeCell, encodeCell, lettersToColumn, MAX_ROWS, MAX_COLS } from '../utils/cellRef.js';
 import { detectType } from '../format/detect.js';
+import { normalizeFill, normalizeFont, normalizeBorder, normalizeAlignment, mergeStyle } from '../format/style.js';
 
 const FORBIDDEN_NAME_CHARS = /[\[\]:*?/\\]/;
+
+function resolveColumn(c) {
+  if (typeof c === 'number') return c;
+  if (typeof c === 'string') return lettersToColumn(c);
+  throw new TypeError('Column must be a 1-based number or letters');
+}
 
 /** Throws if the name is not a legal Excel sheet name. */
 export function validateSheetName(name) {
@@ -23,6 +30,10 @@ export class Worksheet {
 
   /** @type {{top:number,left:number,bottom:number,right:number}[]} */
   #merges = [];
+  /** @type {Map<number, { width?:number, hidden?:boolean, style?:object }>} */
+  #columns = new Map();
+  /** @type {Map<number, { height?:number, hidden?:boolean, style?:object }>} */
+  #rowProps = new Map();
 
   constructor(workbook, name) {
     validateSheetName(name);
@@ -193,7 +204,166 @@ export class Worksheet {
       const cells = [...this.#rows.get(r).values()]
         .filter((cell) => !cell.isEmpty)
         .sort((a, b) => a.col - b.col);
-      if (cells.length) yield { row: r, cells };
+      if (cells.length) yield { row: r, cells, props: this.#rowProps.get(r) ?? null };
     }
   }
+
+  // --- Column and row properties -----------------------------------------
+
+  /**
+   * Sets properties on a column (1-based number or letters).
+   * `column(2, { width: 20 })` — character-unit width like Excel.
+   * `column('B', { hidden: true })`
+   * `column('C', { style: { font:{bold:true}, fill:'#EEE' } })`
+   */
+  column(col, props = {}) {
+    const n = resolveColumn(col);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_COLS) throw new RangeError(`Column must be 1..${MAX_COLS}`);
+    const current = this.#columns.get(n) ?? {};
+    const next = { ...current };
+    if (props.width !== undefined) {
+      const w = Number(props.width);
+      if (Number.isFinite(w) && w > 0) next.width = Math.min(w, 255);
+    }
+    if (props.hidden !== undefined) next.hidden = Boolean(props.hidden);
+    if (props.style !== undefined) {
+      next.style = props.style ? {
+        font: normalizeFont(props.style.font),
+        fill: normalizeFill(props.style.fill),
+        border: normalizeBorder(props.style.border),
+        alignment: normalizeAlignment(props.style.alignment),
+        numFmt: props.style.numFmt ?? null,
+      } : null;
+    }
+    this.#columns.set(n, next);
+    return this;
+  }
+
+  /** Applies width or style to several columns at once. */
+  columns(columnsOrSpec) {
+    if (Array.isArray(columnsOrSpec)) {
+      columnsOrSpec.forEach((spec, i) => { if (spec) this.column(i + 1, spec); });
+    } else if (columnsOrSpec && typeof columnsOrSpec === 'object') {
+      for (const [col, spec] of Object.entries(columnsOrSpec)) this.column(col, spec);
+    }
+    return this;
+  }
+
+  /** Sets properties on a 1-based row. */
+  row(rowNumber, props = {}) {
+    if (!Number.isInteger(rowNumber) || rowNumber < 1 || rowNumber > MAX_ROWS) {
+      throw new RangeError(`Row must be 1..${MAX_ROWS}`);
+    }
+    const current = this.#rowProps.get(rowNumber) ?? {};
+    const next = { ...current };
+    if (props.height !== undefined) {
+      const h = Number(props.height);
+      if (Number.isFinite(h) && h > 0) next.height = Math.min(h, 409);
+    }
+    if (props.hidden !== undefined) next.hidden = Boolean(props.hidden);
+    if (props.style !== undefined) {
+      next.style = props.style ? {
+        font: normalizeFont(props.style.font),
+        fill: normalizeFill(props.style.fill),
+        border: normalizeBorder(props.style.border),
+        alignment: normalizeAlignment(props.style.alignment),
+        numFmt: props.style.numFmt ?? null,
+      } : null;
+    }
+    this.#rowProps.set(rowNumber, next);
+    return this;
+  }
+
+  /**
+   * Auto-fits a column's width from the longest value in it (character units).
+   * @param {number|string} col
+   * @param {{ min?:number, max?:number }} [opts]
+   */
+  autoFitColumn(col, opts = {}) {
+    const n = resolveColumn(col);
+    const min = opts.min ?? 4;
+    const max = opts.max ?? 80;
+    let width = min;
+    for (const row of this.#rows.values()) {
+      const cell = row.get(n);
+      if (!cell || cell.isEmpty) continue;
+      const v = cell.value;
+      const text = v instanceof Date ? (cell.numFmt ?? '2026-01-01').length : String(v);
+      const len = typeof text === 'number' ? text : estimateStringWidth(String(text));
+      if (len > width) width = len;
+    }
+    this.column(n, { width: Math.min(width + 1.5, max) });
+    return this;
+  }
+
+  /** Auto-fits every used column. */
+  autoFit(opts) {
+    for (let c = this.#minCol; c <= this.#maxCol; c++) this.autoFitColumn(c, opts);
+    return this;
+  }
+
+  /**
+   * Applies alternating fills (zebra striping). Covers the current used range
+   * unless startRow/endRow/startCol/endCol are given. Does not create cells,
+   * but it does set styles on existing ones.
+   *   banded({ odd:'#F7F7F7', even:'#FFFFFF' })
+   *   banded({ odd:'#F0F7FF', header:{ fill:'#2563EB', font:{ color:'#FFFFFF', bold:true } } })
+   */
+  banded(spec = {}) {
+    const dim = this.dimensions;
+    if (!dim) return this;
+    const startRow = spec.startRow ?? dim.top;
+    const endRow = spec.endRow ?? dim.bottom;
+    const startCol = spec.startCol ?? dim.left;
+    const endCol = spec.endCol ?? dim.right;
+    const headerStyle = spec.header ? expandStylePart(spec.header) : null;
+    const oddStyle = spec.odd ? expandStylePart(spec.odd) : null;
+    const evenStyle = spec.even ? expandStylePart(spec.even) : null;
+    const hasHeader = headerStyle !== null;
+
+    for (let r = startRow; r <= endRow; r++) {
+      const row = this.#rows.get(r);
+      if (!row) continue;
+      let apply = null;
+      if (hasHeader && r === startRow) apply = headerStyle;
+      else {
+        const dataRow = hasHeader ? r - startRow : r - startRow + 1;
+        apply = (dataRow % 2 === 1 ? oddStyle : evenStyle);
+      }
+      if (!apply) continue;
+      for (let c = startCol; c <= endCol; c++) {
+        const cell = row.get(c);
+        if (!cell || cell.isEmpty) continue;
+        cell.applyStyle(apply);
+      }
+    }
+    return this;
+  }
+
+  /** @internal row properties, for the writer */
+  _rowProps(row) { return this.#rowProps.get(row) ?? null; }
+
+  /** @internal column properties, for the writer */
+  get _columnProps() { return this.#columns; }
+}
+
+function estimateStringWidth(text) {
+  // Rough Calibri-11 character width in Excel's column units.
+  let w = 0;
+  for (const ch of text) w += /[^\x00-\xff]/.test(ch) ? 1.8 : /[WMwm]/.test(ch) ? 1.4 : 1;
+  return w;
+}
+
+function expandStylePart(spec) {
+  if (typeof spec === 'string') return { fill: normalizeFill(spec) };
+  if (!spec || typeof spec !== 'object') return null;
+  if ('font' in spec || 'fill' in spec || 'border' in spec || 'alignment' in spec) {
+    return {
+      font: normalizeFont(spec.font),
+      fill: normalizeFill(spec.fill),
+      border: normalizeBorder(spec.border),
+      alignment: normalizeAlignment(spec.alignment),
+    };
+  }
+  return { fill: normalizeFill(spec) };
 }

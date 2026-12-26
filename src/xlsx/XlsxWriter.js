@@ -42,8 +42,15 @@ class SharedStrings {
 function cellXml(cell, ctx) {
   const { type, value } = cell._data;
   const ref = encodeCell(cell.row, cell.col);
+  const style = cell._style;
   const styleAttr = (fmt) => {
-    const s = ctx.styles.styleIndex(fmt);
+    const s = ctx.styles.styleIndexFor({
+      numFmt: fmt,
+      font: style?.font,
+      fill: style?.fill,
+      border: style?.border,
+      alignment: style?.alignment,
+    });
     return s ? ` s="${s}"` : '';
   };
   switch (type) {
@@ -106,11 +113,36 @@ function estimateDateWidth(fmt, dateOnly) {
   return Math.max(width, dateOnly ? 10.71 : 15.71);
 }
 
-function colsXml(widths) {
-  if (widths.size === 0) return '';
-  const cols = [...widths.entries()]
-    .sort((a, b) => a[0] - b[0])
-    .map(([col, width]) => `<col min="${col}" max="${col}" width="${Math.min(width, 255)}" customWidth="1"/>`);
+function colsXml(sheet, autoWidths, ctx) {
+  const columns = new Map();
+  // Explicit columns (set via ws.column) take precedence.
+  for (const [col, props] of sheet._columnProps.entries()) {
+    const entry = { col, width: props.width, hidden: props.hidden };
+    if (props.style) {
+      entry.style = ctx.styles.styleIndexFor({
+        numFmt: props.style.numFmt,
+        font: props.style.font,
+        fill: props.style.fill,
+        border: props.style.border,
+        alignment: props.style.alignment,
+      });
+    }
+    columns.set(col, entry);
+  }
+  // Auto-widths for formatted numbers/dates — only where no explicit width.
+  for (const [col, width] of autoWidths.entries()) {
+    if (!columns.has(col)) columns.set(col, { col, width });
+    else if (columns.get(col).width === undefined) columns.get(col).width = width;
+  }
+  if (columns.size === 0) return '';
+  const cols = [...columns.values()]
+    .sort((a, b) => a.col - b.col)
+    .map(({ col, width, hidden, style }) => {
+      const widthAttr = width !== undefined ? ` width="${Math.min(width, 255)}" customWidth="1"` : ' width="8.43"';
+      const hiddenAttr = hidden ? ' hidden="1"' : '';
+      const styleAttr = style ? ` style="${style}"` : '';
+      return `<col min="${col}" max="${col}"${widthAttr}${hiddenAttr}${styleAttr}/>`;
+    });
   return `<cols>${cols.join('')}</cols>`;
 }
 
@@ -124,7 +156,7 @@ function worksheetXml(sheet, ctx, isFirst) {
   const widths = new Map();
   let top = Infinity, left = Infinity, bottom = 0, right = 0;
 
-  for (const { row, cells } of sheet._sortedRows()) {
+  for (const { row, cells, props } of sheet._sortedRows()) {
     top = Math.min(top, row);
     bottom = Math.max(bottom, row);
     left = Math.min(left, cells[0].col);
@@ -135,7 +167,20 @@ function worksheetXml(sheet, ctx, isFirst) {
       xml += out.xml;
       if (out.width > (widths.get(c.col) ?? 0)) widths.set(c.col, out.width);
     }
-    rows.push(`<row r="${row}">${xml}</row>`);
+    const rowAttrs = [];
+    if (props?.height !== undefined) rowAttrs.push(` ht="${props.height}" customHeight="1"`);
+    if (props?.hidden) rowAttrs.push(' hidden="1"');
+    if (props?.style) {
+      const s = ctx.styles.styleIndexFor({
+        numFmt: props.style.numFmt,
+        font: props.style.font,
+        fill: props.style.fill,
+        border: props.style.border,
+        alignment: props.style.alignment,
+      });
+      if (s) rowAttrs.push(` s="${s}" customFormat="1"`);
+    }
+    rows.push(`<row r="${row}"${rowAttrs.join('')}>${xml}</row>`);
   }
 
   const dimension = bottom === 0
@@ -149,7 +194,7 @@ function worksheetXml(sheet, ctx, isFirst) {
     + `<dimension ref="${dimension}"/>`
     + `<sheetViews><sheetView${isFirst ? ' tabSelected="1"' : ''} workbookViewId="0"/></sheetViews>`
     + '<sheetFormatPr defaultRowHeight="15"/>'
-    + colsXml(widths)
+    + colsXml(sheet, widths, ctx)
     + (rows.length ? `<sheetData>${rows.join('')}</sheetData>` : '<sheetData/>')
     + mergeCellsXml(sheet._mergeRefs)
     + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'

@@ -53,17 +53,18 @@ The foundation every later phase builds on.
 - [ ] Clipboard paste HTML (deferred)
 - [ ] Capturing `<a href>` (stored now; emitted in Phase 5)
 
-## Phase 4: Styling engine (CSS → Excel)
-- [ ] Style model + de-duplication (fonts, fills, borders, xfs)
-- [ ] Font: name, size, color, bold, italic, underline, strike, super/subscript
-- [ ] Fill: solid, pattern, gradient
-- [ ] Borders: per side, all styles, colors, diagonal
-- [ ] Alignment: horizontal, vertical, wrap, shrink, rotation, indent, RTL
-- [ ] Column width / row height, auto-fit
-- [ ] Color conversion (hex, rgb/rgba, hsl, named)
-- [ ] `getComputedStyle` mapping
-- [ ] Fluent API (`cell.bold().fill('#FFE699')`)
-- [ ] Named cell styles, banded rows
+## Phase 4: Styling engine (CSS → Excel) ✅
+- [x] Style model + de-duplication (fonts, fills, borders, xfs)
+- [x] Font: name, size, color, bold, italic, underline, strike, super/subscript
+- [x] Fill: solid, pattern (gradient deferred — rarely used)
+- [x] Borders: per side, all 14 styles, colors, diagonal
+- [x] Alignment: horizontal, vertical, wrap, shrink, rotation, indent, RTL
+- [x] Column width / row height, auto-fit
+- [x] Color conversion (hex, rgb/rgba, hsl, named CSS)
+- [x] `getComputedStyle` mapping (when a real DOM is available)
+- [x] Fluent API (`cell.bold().fill('#FFE699')`)
+- [x] Named cell styles (`wb.getStyle('Good')`), banded rows
+- [ ] CSS gradient fills (deferred)
 
 ## Phase 5: Formulas, links and comments
 - [ ] Formulas with cached values

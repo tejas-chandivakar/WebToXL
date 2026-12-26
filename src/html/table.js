@@ -48,13 +48,16 @@ export function extractTable(input) {
   const inSection = new Set();
   for (const section of findAll(table, ['thead', 'tbody', 'tfoot'])) {
     const target = section.tag === 'thead' ? headRows : section.tag === 'tfoot' ? footRows : bodyRows;
-    for (const tr of childrenByTag(section, 'tr')) { target.push({ tr, head: section.tag === 'thead' }); inSection.add(tr); }
+    for (const tr of childrenByTag(section, 'tr')) {
+      target.push({ tr, head: section.tag === 'thead', section });
+      inSection.add(tr);
+    }
   }
   // Rows directly under <table> (no section).
   for (const tr of findAll(table, 'tr')) {
     if (!inSection.has(tr) && tr.children) {
       const parentIsSection = ['thead', 'tbody', 'tfoot'].includes(trParentTag(table, tr));
-      if (!parentIsSection) bodyRows.push({ tr, head: false });
+      if (!parentIsSection) bodyRows.push({ tr, head: false, section: null });
     }
   }
   const trList = [...headRows, ...bodyRows, ...footRows].filter(({ tr }) => !truthy(xlAttr(tr.attrs, 'skip')));
@@ -65,7 +68,7 @@ export function extractTable(input) {
   let rowCount = 0;
   let colCount = 0;
 
-  trList.forEach(({ tr, head }, r) => {
+  trList.forEach(({ tr, head, section }, r) => {
     let c = 0;
     const occupied = (col) => pending.some((p) => p.rowsLeft > 0 && col >= p.colStart && col <= p.colEnd);
 
@@ -83,6 +86,9 @@ export function extractTable(input) {
         header: head || td.tag === 'th',
         link: firstLink(td),
         attrs: td.attrs,
+        node: td,
+        rowNode: tr,
+        section,
       });
 
       if (colspan > 1 || rowspan > 1) {

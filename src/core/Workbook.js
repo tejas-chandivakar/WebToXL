@@ -1,11 +1,36 @@
 import { Worksheet, validateSheetName } from './Worksheet.js';
 import { writeXlsx } from '../xlsx/XlsxWriter.js';
+import {
+  normalizeFont, normalizeFill, normalizeBorder, normalizeAlignment,
+} from '../format/style.js';
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// A few ready-made styles to match Excel's own Good/Bad/Neutral set.
+const BUILT_IN_NAMED_STYLES = Object.freeze({
+  Good: { font: { color: '#006100', bold: true }, fill: '#C6EFCE' },
+  Bad: { font: { color: '#9C0006', bold: true }, fill: '#FFC7CE' },
+  Neutral: { font: { color: '#9C5700', bold: true }, fill: '#FFEB9C' },
+  Note: { font: { color: '#000000' }, fill: '#FFFFCC' },
+  Warning: { font: { color: '#FF0000', italic: true } },
+  Title: { font: { name: 'Calibri Light', size: 18, color: '#1F4E78' } },
+  Heading1: { font: { size: 15, color: '#1F4E78', bold: true }, border: { bottom: 'thick' } },
+  Heading2: { font: { size: 13, color: '#1F4E78', bold: true }, border: { bottom: 'medium' } },
+  Heading3: { font: { size: 11, color: '#1F4E78', bold: true } },
+  Heading4: { font: { size: 11, color: '#1F4E78', italic: true } },
+  Accent1: { fill: '#4472C4', font: { color: '#FFFFFF', bold: true } },
+  Accent2: { fill: '#ED7D31', font: { color: '#FFFFFF', bold: true } },
+  Accent3: { fill: '#A5A5A5', font: { color: '#FFFFFF', bold: true } },
+  Accent4: { fill: '#FFC000', font: { color: '#FFFFFF', bold: true } },
+  Accent5: { fill: '#5B9BD5', font: { color: '#FFFFFF', bold: true } },
+  Accent6: { fill: '#70AD47', font: { color: '#FFFFFF', bold: true } },
+});
 
 export class Workbook {
   /** @type {Worksheet[]} */
   #sheets = [];
+  /** @type {Map<string, object>} */
+  #styles = new Map();
 
   /**
    * @param {object} [options]
@@ -20,6 +45,37 @@ export class Workbook {
     this.date1904 = Boolean(date1904);
     /** Defaults for setValue / addRow type detection. */
     this.parseOptions = { detectTypes: false, ...parseOptions };
+  }
+
+  /**
+   * Registers (or looks up) a named cell style.
+   *   wb.registerStyle('Good', { font:{color:'#006100', bold:true}, fill:'#C6EFCE' })
+   *   wb.getStyle('Good')  // returns the stored spec
+   *   ws.cell('A1').useStyle(wb, 'Good')  — or via cell.applyStyle(wb.getStyle('Good'))
+   */
+  registerStyle(name, spec) {
+    if (typeof name !== 'string' || !name) throw new TypeError('Style name must be a non-empty string');
+    const normalized = {
+      font: normalizeFont(spec?.font),
+      fill: normalizeFill(spec?.fill),
+      border: normalizeBorder(spec?.border),
+      alignment: normalizeAlignment(spec?.alignment),
+    };
+    this.#styles.set(name, normalized);
+    return normalized;
+  }
+
+  /** Looks up a style the workbook defined or one of the built-ins. */
+  getStyle(name) {
+    if (this.#styles.has(name)) return this.#styles.get(name);
+    const builtIn = BUILT_IN_NAMED_STYLES[name];
+    if (!builtIn) return null;
+    return this.registerStyle(name, builtIn);
+  }
+
+  /** All style names available (user + built-ins). */
+  get styleNames() {
+    return [...new Set([...this.#styles.keys(), ...Object.keys(BUILT_IN_NAMED_STYLES)])];
   }
 
   /** @returns {Worksheet[]} a copy of the sheet list, in tab order */

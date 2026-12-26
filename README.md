@@ -6,8 +6,8 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 3 of 17** done (core writer, data types, and HTML/JSON/CSV
-> input). Styling, formulas, charts and more are on the way.
+> Status: **Phase 4 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> and full CSS → Excel styling). Formulas, charts and more are on the way.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -137,3 +137,58 @@ npm run example   # writes examples/output/basic.xlsx
 ## License
 
 MIT
+
+## Styling (Phase 4)
+
+Every cell has a fluent styling API and a CSS reader fed by the HTML path.
+
+```js
+import { Workbook, htmlToWorkbook } from 'webtoxl';
+
+const wb = new Workbook();
+const ws = wb.addSheet('Report');
+
+ws.addRow(['Region', 'Revenue']);
+ws.cell('A1').bold().color('#1F4E78').fontSize(13);
+ws.cell('B1').bold().align('center');
+
+ws.addRow(['North', 12345678]);
+ws.cell('B2').format('indian');                 // ₹1,23,45,678
+ws.cell('B2').fill('#F3F6FC').border('thin');
+
+// Built-in named styles (Excel's Good/Bad/Neutral/Accent1..6/Heading1..4)
+ws.cell('A3').value = 'Pass'; ws.cell('A3').useStyle(wb, 'Good');
+ws.cell('A4').value = 'Fail'; ws.cell('A4').useStyle(wb, 'Bad');
+
+ws.column('B', { width: 20 });
+ws.row(1, { height: 24 });
+ws.banded({ odd: '#F7FAFF', even: '#FFFFFF', header: { fill:'#2563EB', font:{ color:'#FFFFFF', bold:true } } });
+```
+
+### CSS → Excel from HTML
+
+Inline `style="…"` and `<style>` blocks (tag, `.class`, `#id` selectors) are
+read automatically. In a browser `getComputedStyle` is used, so inherited
+colors and fonts come through as Excel sees them.
+
+```html
+<style>
+  thead th { background:#1F4E78; color:#fff; font-weight:bold; text-align:center; }
+  td.money { color:#006100; text-align:right; }
+</style>
+<table>
+  <thead><tr><th>Item</th><th>Amount</th></tr></thead>
+  <tbody>
+    <tr><td>Rice</td><td class="money">₹1,250</td></tr>
+  </tbody>
+</table>
+```
+```js
+const wb = htmlToWorkbook(htmlAbove);  // header fill, font, colors — all preserved
+```
+
+### Fluent helpers on Cell
+`bold()` · `italic()` · `strike()` · `underline(kind?)` · `color(css)` · `fontName(name)` · `fontSize(pt)` · `font(spec)` · `fill(cssOrSpec)` · `border(sideOrSpec)` · `align(spec)` · `wrap()` · `rotate(deg)` · `indent(n)` · `useStyle(wb, name)` · `format(preset|code)` · `style = …`.
+
+### Worksheet helpers
+`column(col, {width, hidden, style})` · `columns(array|map)` · `row(n, {height, hidden, style})` · `autoFit(opts?)` · `banded(spec)`.

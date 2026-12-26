@@ -1,0 +1,149 @@
+# WebToXL Roadmap
+
+Clean-room implementation, written from the ECMA-376 (Office Open XML) specification.
+Zero runtime dependencies. No code copied from ExcelJS, SheetJS or any other library.
+
+Status: `[x]` done, `[ ]` pending.
+
+---
+
+## Phase 1: Core XLSX writer ✅
+The foundation every later phase builds on.
+- [x] Own ZIP writer (STORE method) with CRC-32
+- [x] OOXML package parts: `[Content_Types].xml`, `_rels`, `workbook.xml`, `styles.xml`, `sharedStrings.xml`, `docProps`
+- [x] Workbook → Worksheet → Cell model
+- [x] Multiple sheets, sheet-name validation (31 chars, no `[]:*?/\`, unique)
+- [x] Values: string, number, boolean, Date, null, error for NaN/Infinity
+- [x] Shared strings with de-duplication
+- [x] Excel 1900 date system (incl. the 1900 leap-year bug)
+- [x] XML escaping and invalid-character removal
+- [x] Unicode (Gujarati, Hindi, Arabic, emoji)
+- [x] A1 reference helpers (A..XFD, 1..1,048,576)
+- [x] Document properties (title, subject, creator, keywords, description, company)
+- [x] Output: `Uint8Array`, `Blob`, browser `download()`
+
+## Phase 2: Data types and number formats
+- [ ] Number format registry (built-in IDs + custom formats)
+- [ ] Currency, percentage, accounting, fraction, scientific
+- [ ] Indian lakh/crore format
+- [ ] Type detection from strings (number, ₹/$/€ currency, %, dates, booleans)
+- [ ] Locale-aware parsing (`1,00,000` vs `100,000`, `,` vs `.` decimal)
+- [ ] Keep leading zeros / phone / PIN as text
+- [ ] 1904 date system option
+
+## Phase 3: HTML parsing and input sources
+- [ ] `<table>` from selector, element or HTML string
+- [ ] `thead` / `tbody` / `tfoot`
+- [ ] `colspan` / `rowspan` → merged cells
+- [ ] Nested tables, hidden elements
+- [ ] Form controls (`input`, `select`, `textarea`, checkbox)
+- [ ] `<br>` → line break, rich text runs
+- [ ] `data-xl-*` declarative attributes, row/column skip
+- [ ] All tables on a page → separate sheets
+- [ ] JSON array of objects, 2D array, CSV/TSV string
+- [ ] DIV / CSS-grid / list layouts
+- [ ] Data-grid adapters (AG Grid, DataTables, Tabulator)
+- [ ] Clipboard paste HTML
+
+## Phase 4: Styling engine (CSS → Excel)
+- [ ] Style model + de-duplication (fonts, fills, borders, xfs)
+- [ ] Font: name, size, color, bold, italic, underline, strike, super/subscript
+- [ ] Fill: solid, pattern, gradient
+- [ ] Borders: per side, all styles, colors, diagonal
+- [ ] Alignment: horizontal, vertical, wrap, shrink, rotation, indent, RTL
+- [ ] Column width / row height, auto-fit
+- [ ] Color conversion (hex, rgb/rgba, hsl, named)
+- [ ] `getComputedStyle` mapping
+- [ ] Fluent API (`cell.bold().fill('#FFE699')`)
+- [ ] Named cell styles, banded rows
+
+## Phase 5: Formulas, links and comments
+- [ ] Formulas with cached values
+- [ ] Relative / absolute / cross-sheet references
+- [ ] Shared formulas, array formulas, dynamic arrays
+- [ ] Defined names (named ranges)
+- [ ] Hyperlinks: URL, mailto, internal cell, file
+- [ ] Notes (legacy comments) and threaded comments
+
+## Phase 6: Sheet features and data tools
+- [ ] Freeze / split panes, zoom, gridlines, headings, RTL sheet
+- [ ] Hidden rows / columns / sheets, tab color
+- [ ] Row / column grouping (outline)
+- [ ] Auto filter, sort state
+- [ ] Excel Tables (ListObject) + table styles + total row
+- [ ] Data validation (list, number, date, text length, custom, cascading)
+- [ ] Merged cells API
+
+## Phase 7: Conditional formatting
+- [ ] Cell value, text, date, duplicate/unique, top/bottom, average rules
+- [ ] Color scales, data bars, icon sets
+- [ ] Formula rules, priority, stop-if-true
+
+## Phase 8: Images and drawings
+- [ ] PNG / JPEG / GIF, SVG and WebP → PNG
+- [ ] One-cell / two-cell / absolute anchors, image in cell
+- [ ] Shapes, text boxes, background image, watermark
+- [ ] Canvas / SVG capture, QR code / barcode
+
+## Phase 9: Charts
+- [ ] Column, bar, line, pie, doughnut, area, scatter, bubble, radar
+- [ ] Combo charts, secondary axis, trendlines
+- [ ] Titles, legends, axes, data labels, series styles
+- [ ] Chart sheets, sparklines
+- [ ] Chart.js / ECharts / ApexCharts config → native chart
+
+## Phase 10: Protection and print setup
+- [ ] Sheet / workbook protection, locked cells, hidden formulas, allow-edit ranges
+- [ ] File encryption (Agile / AES)
+- [ ] Page setup: orientation, paper, margins, scaling, fit-to-page
+- [ ] Print area, print titles, page breaks
+- [ ] Header / footer with fields and images
+
+## Phase 11: Compression and performance
+- [ ] DEFLATE compression (native `CompressionStream` / zlib, fallback)
+- [ ] ZIP64 for very large files
+- [ ] Streaming writer, chunked processing, progress + abort
+- [ ] Web Worker support
+- [ ] Benchmarks
+
+## Phase 12: Reader (Excel → HTML / JSON)
+- [ ] ZIP reader (STORE + DEFLATE)
+- [ ] Read values, formulas, styles, merges, images, charts
+- [ ] Render styled HTML, export JSON
+- [ ] Lossless round-trip of unknown parts
+- [ ] Encrypted files with a supplied password
+
+## Phase 13: Other formats
+- [ ] CSV (BOM, delimiter), TSV, JSON, Markdown, HTML
+- [ ] ODS
+- [ ] XLTX template, XLSM (preserve existing macros)
+- [ ] SpreadsheetML 2003, legacy XLS (optional)
+- [ ] PDF, PNG snapshot
+- [ ] Template fill (mail-merge style)
+
+## Phase 14: Formula calculation engine
+- [ ] Tokenizer + parser (AST)
+- [ ] Evaluator with 400+ functions
+- [ ] Dependency graph, recalculation, circular-reference detection
+
+## Phase 15: Spreadsheet UI (optional module)
+- [ ] Preview grid with virtual scrolling
+- [ ] Editing, formula bar, sheet tabs, toolbar
+- [ ] Copy / paste, undo / redo, keyboard navigation
+
+## Phase 16: Developer experience and platforms
+- [ ] TypeScript types
+- [ ] ESM / CJS / UMD builds, tree-shaking
+- [ ] Plugin system and hooks
+- [ ] React / Vue / Angular / Svelte wrappers, jQuery plugin
+- [ ] CLI (`webtoxl input.html out.xlsx`)
+- [ ] Node file/stream output, File System Access API, Share API
+- [ ] Deno, Bun, Electron, Tauri, React Native, edge runtimes
+
+## Phase 17: Quality and release
+- [ ] Compatibility: Excel (Win/Mac/Web/Mobile), LibreOffice, Google Sheets, Numbers, WPS
+- [ ] OOXML schema validation in CI
+- [ ] Snapshot, visual-regression and fuzz tests
+- [ ] Documentation site, playground, examples gallery
+- [ ] Migration guides from ExcelJS / SheetJS
+- [ ] npm publish, changelog, semantic versioning

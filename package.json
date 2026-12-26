@@ -1,0 +1,35 @@
+{
+  "name": "webtoxl",
+  "version": "0.1.0",
+  "description": "Turn any web data into Excel. Zero-dependency HTML/JSON to XLSX library with styling, formulas and more.",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "example": "node examples/basic.js"
+  },
+  "keywords": [
+    "html to excel",
+    "html to sheet",
+    "html to xlsx",
+    "table to excel",
+    "json to excel",
+    "xlsx",
+    "excel",
+    "spreadsheet",
+    "export"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false
+}

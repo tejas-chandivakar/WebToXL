@@ -1,5 +1,6 @@
 import { Cell } from './Cell.js';
 import { decodeCell, MAX_ROWS, MAX_COLS } from '../utils/cellRef.js';
+import { detectType } from '../format/detect.js';
 
 const FORBIDDEN_NAME_CHARS = /[\[\]:*?/\\]/;
 
@@ -64,11 +65,32 @@ export class Worksheet {
     return cell;
   }
 
-  /** Sets a value. `ws.setValue('A1', 5)` or `ws.setValue(1, 1, 5)` */
-  setValue(rowOrRef, colOrValue, maybeValue) {
-    if (typeof rowOrRef === 'string') this.cell(rowOrRef).value = colOrValue;
-    else this.cell(rowOrRef, colOrValue).value = maybeValue;
+  /**
+   * Sets a value.
+   *   ws.setValue('A1', 5)
+   *   ws.setValue(1, 1, 5)
+   *   ws.setValue('A1', '₹1,250', { detectTypes: true })
+   *   ws.setValue('A1', 0.25, { numFmt: 'percent' })
+   * Options: numFmt, detectTypes, plus any parse option (dateOrder, decimalSeparator...).
+   */
+  setValue(rowOrRef, ...args) {
+    const cell = typeof rowOrRef === 'string' ? this.cell(rowOrRef) : this.cell(rowOrRef, args.shift());
+    const [value, options] = args;
+    this.#assign(cell, value, options);
     return this;
+  }
+
+  #assign(cell, value, options = {}) {
+    const parse = { ...this.workbook.parseOptions, ...options };
+    if (parse.detectTypes && typeof value === 'string') {
+      const detected = detectType(value, parse);
+      cell.value = detected.value;
+      const fmt = options.numFmt ?? detected.numFmt;
+      if (fmt) cell.numFmt = fmt;
+    } else {
+      cell.value = value;
+      if (options.numFmt !== undefined) cell.numFmt = options.numFmt;
+    }
   }
 
   /** Reads a value without creating the cell. */
@@ -78,13 +100,19 @@ export class Worksheet {
     return cell ? cell.value : null;
   }
 
-  /** Appends a row after the last used row. Returns the new row number. */
-  addRow(values, { startColumn = 1 } = {}) {
+  /**
+   * Appends a row after the last used row. Returns the new row number.
+   * Options: startColumn, detectTypes, numFmt (one format, or an array per column),
+   * plus any parse option.
+   */
+  addRow(values, { startColumn = 1, numFmt, ...options } = {}) {
     if (!Array.isArray(values)) throw new TypeError('addRow expects an array of values');
     const row = this.#maxRow + 1;
     if (row > MAX_ROWS) throw new RangeError(`Sheet "${this.name}" is full (${MAX_ROWS} rows)`);
     values.forEach((value, i) => {
-      if (value !== undefined && value !== null) this.cell(row, startColumn + i).value = value;
+      if (value === undefined || value === null) return;
+      const fmt = Array.isArray(numFmt) ? numFmt[i] : numFmt;
+      this.#assign(this.cell(row, startColumn + i), value, fmt === undefined || fmt === null ? options : { ...options, numFmt: fmt });
     });
     // Keep blank rows counted, so the next addRow goes below them.
     if (row > this.#maxRow) this.#maxRow = row;

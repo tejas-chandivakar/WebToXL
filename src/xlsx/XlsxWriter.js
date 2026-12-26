@@ -2,19 +2,16 @@
 
 import { ZipWriter } from '../zip/ZipWriter.js';
 import { XML_HEADER, escapeXml, textElement } from './xml.js';
+import { StyleRegistry } from './StyleRegistry.js';
 import { encodeCell } from '../utils/cellRef.js';
 import { dateToSerial, isDateOnly } from '../utils/date.js';
+import { DATE_FORMAT, DATETIME_FORMAT } from '../format/numFmt.js';
 
 const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NS_PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const CT = 'application/vnd.openxmlformats-officedocument';
-
-// Fixed cellXfs indexes until the Phase 4 style engine replaces them.
-const STYLE_DEFAULT = 0;
-const STYLE_DATE = 1; // numFmtId 14: short date
-const STYLE_DATETIME = 2; // numFmtId 22: m/d/yyyy h:mm
 
 class SharedStrings {
   #index = new Map();
@@ -38,46 +35,86 @@ class SharedStrings {
   }
 }
 
-function cellXml(cell, strings) {
+/**
+ * Writes one <c> element. Returns { xml, width } where width is an estimate of
+ * the column width the formatted value needs (0 when General is fine).
+ */
+function cellXml(cell, ctx) {
   const { type, value } = cell._data;
   const ref = encodeCell(cell.row, cell.col);
+  const styleAttr = (fmt) => {
+    const s = ctx.styles.styleIndex(fmt);
+    return s ? ` s="${s}"` : '';
+  };
   switch (type) {
     case 'string':
-      return `<c r="${ref}" t="s"><v>${strings.add(value)}</v></c>`;
+      return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="s"><v>${ctx.strings.add(value)}</v></c>`, width: 0 };
     case 'number':
-      return `<c r="${ref}"><v>${value}</v></c>`;
+      return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)}><v>${value}</v></c>`, width: estimateNumberWidth(value, cell.numFmt) };
     case 'boolean':
-      return `<c r="${ref}" t="b"><v>${value ? 1 : 0}</v></c>`;
+      return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="b"><v>${value ? 1 : 0}</v></c>`, width: 0 };
     case 'error':
-      return `<c r="${ref}" t="e"><v>${escapeXml(value)}</v></c>`;
+      return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="e"><v>${escapeXml(value)}</v></c>`, width: 0 };
     case 'date': {
-      const serial = dateToSerial(value);
+      const serial = dateToSerial(value, { date1904: ctx.date1904 });
       if (serial === null) {
-        // Outside Excel's range (before 1900 or after 9999): keep it readable as text.
-        return `<c r="${ref}" t="s"><v>${strings.add(value.toISOString())}</v></c>`;
+        // Outside Excel's range: keep it readable as text.
+        return { xml: `<c r="${ref}" t="s"><v>${ctx.strings.add(value.toISOString())}</v></c>`, width: 0 };
       }
-      const style = isDateOnly(value) ? STYLE_DATE : STYLE_DATETIME;
-      return `<c r="${ref}" s="${style}"><v>${serial}</v></c>`;
+      const dateOnly = isDateOnly(value);
+      const fmt = cell.numFmt ?? (dateOnly ? DATE_FORMAT : DATETIME_FORMAT);
+      return { xml: `<c r="${ref}"${styleAttr(fmt)}><v>${serial}</v></c>`, width: estimateDateWidth(fmt, dateOnly) };
     }
     default:
       throw new Error(`Unknown cell type: ${type}`);
   }
 }
 
-// The default column (8.43 chars) is too narrow for dates, which then show as
-// "########". Until Phase 4 brings real widths, widen columns that hold dates.
-const DATE_COLUMN_WIDTH = 10.71;
-const DATETIME_COLUMN_WIDTH = 15.71;
+// Formatted numbers and dates that do not fit show as "########". Until the
+// Phase 4 auto-fit, widen such columns from a rough estimate of the text width.
+const DEFAULT_COLUMN_WIDTH = 8.43;
+
+/** First section of a format code, without quotes, escapes and [..] parts. */
+function displaySkeleton(fmt) {
+  let first = '', quoted = false;
+  for (let i = 0; i < fmt.length; i++) {
+    const ch = fmt[i];
+    if (ch === '"') { quoted = !quoted; continue; }
+    if (!quoted && ch === ';') break;
+    first += ch;
+  }
+  return first;
+}
+
+function estimateNumberWidth(value, fmt) {
+  if (!fmt || fmt === 'General' || fmt === '@') return 0;
+  const skeleton = displaySkeleton(fmt).replace(/\[[^\]]*\]/g, '');
+  if (/[hms]/i.test(skeleton) && !/[#0]/.test(skeleton)) return skeleton.length + 2; // times
+  const intDigits = String(Math.trunc(Math.abs(value))).length;
+  const decimals = (/\.(0+)/.exec(skeleton)?.[1].length) ?? 0;
+  const grouped = /,/.test(skeleton) ? Math.floor((intDigits - 1) / 3) + 1 : 0;
+  const literal = skeleton.replace(/[#0?.,%E+\-_*\\() ]/g, '').length; // symbols such as ₹ or "Rs."
+  const width = intDigits + grouped + (decimals ? decimals + 1 : 0) + literal
+    + (skeleton.includes('%') ? 1 : 0) + (value < 0 ? 1 : 0) + 2;
+  return width > DEFAULT_COLUMN_WIDTH ? width : 0;
+}
+
+function estimateDateWidth(fmt, dateOnly) {
+  if (fmt === DATE_FORMAT) return 10.71;
+  if (fmt === DATETIME_FORMAT) return 15.71;
+  const width = displaySkeleton(fmt).replace(/\[[^\]]*\]/g, '').replace(/mmmm/g, 'September').length + 2;
+  return Math.max(width, dateOnly ? 10.71 : 15.71);
+}
 
 function colsXml(widths) {
   if (widths.size === 0) return '';
   const cols = [...widths.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([col, width]) => `<col min="${col}" max="${col}" width="${width}" customWidth="1"/>`);
+    .map(([col, width]) => `<col min="${col}" max="${col}" width="${Math.min(width, 255)}" customWidth="1"/>`);
   return `<cols>${cols.join('')}</cols>`;
 }
 
-function worksheetXml(sheet, strings, isFirst) {
+function worksheetXml(sheet, ctx, isFirst) {
   const rows = [];
   const widths = new Map();
   let top = Infinity, left = Infinity, bottom = 0, right = 0;
@@ -87,13 +124,13 @@ function worksheetXml(sheet, strings, isFirst) {
     bottom = Math.max(bottom, row);
     left = Math.min(left, cells[0].col);
     right = Math.max(right, cells[cells.length - 1].col);
-    rows.push(`<row r="${row}">${cells.map((c) => cellXml(c, strings)).join('')}</row>`);
+    let xml = '';
     for (const c of cells) {
-      if (c.type === 'date' && dateToSerial(c._data.value) !== null) {
-        const w = isDateOnly(c._data.value) ? DATE_COLUMN_WIDTH : DATETIME_COLUMN_WIDTH;
-        if (w > (widths.get(c.col) ?? 0)) widths.set(c.col, w);
-      }
+      const out = cellXml(c, ctx);
+      xml += out.xml;
+      if (out.width > (widths.get(c.col) ?? 0)) widths.set(c.col, out.width);
     }
+    rows.push(`<row r="${row}">${xml}</row>`);
   }
 
   const dimension = bottom === 0
@@ -113,26 +150,13 @@ function worksheetXml(sheet, strings, isFirst) {
     + '</worksheet>';
 }
 
-function stylesXml() {
-  const xf = (numFmtId) => `<xf numFmtId="${numFmtId}" fontId="0" fillId="0" borderId="0" xfId="0"${numFmtId ? ' applyNumberFormat="1"' : ''}/>`;
-  return XML_HEADER
-    + `<styleSheet xmlns="${NS_MAIN}">`
-    + '<fonts count="1"><font><sz val="11"/><color theme="1"/><name val="Calibri"/><family val="2"/><scheme val="minor"/></font></fonts>'
-    + '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>'
-    + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
-    + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    + `<cellXfs count="3">${xf(0)}${xf(14)}${xf(22)}</cellXfs>`
-    + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
-    + '<dxfs count="0"/><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>'
-    + '</styleSheet>';
-}
-
-function workbookXml(sheets) {
+function workbookXml(sheets, date1904) {
   const entries = sheets
     .map((s, i) => `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
     .join('');
   return XML_HEADER
     + `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">`
+    + (date1904 ? '<workbookPr date1904="1"/>' : '')
     + '<bookViews><workbookView activeTab="0"/></bookViews>'
     + `<sheets>${entries}</sheets>`
     + '<calcPr calcId="191029"/>'
@@ -218,22 +242,22 @@ function appPropsXml(props, sheets) {
 export function writeXlsx(workbook) {
   const sheets = workbook.sheets;
   const now = new Date();
-  const strings = new SharedStrings();
+  const ctx = { strings: new SharedStrings(), styles: new StyleRegistry(), date1904: workbook.date1904 };
 
-  // Worksheets first: they fill the shared-string table.
-  const sheetParts = sheets.map((sheet, i) => worksheetXml(sheet, strings, i === 0));
+  // Worksheets first: they fill the shared-string and style tables.
+  const sheetParts = sheets.map((sheet, i) => worksheetXml(sheet, ctx, i === 0));
 
   const zip = new ZipWriter();
   zip.add('[Content_Types].xml', contentTypesXml(sheets.length));
   zip.add('_rels/.rels', rootRelsXml());
   zip.add('docProps/core.xml', corePropsXml(workbook.properties, now));
   zip.add('docProps/app.xml', appPropsXml(workbook.properties, sheets));
-  zip.add('xl/workbook.xml', workbookXml(sheets));
+  zip.add('xl/workbook.xml', workbookXml(sheets, workbook.date1904));
   zip.add('xl/_rels/workbook.xml.rels', workbookRelsXml(sheets.length));
-  zip.add('xl/styles.xml', stylesXml());
+  zip.add('xl/styles.xml', ctx.styles.toXml());
   sheetParts.forEach((xml, i) => zip.add(`xl/worksheets/sheet${i + 1}.xml`, xml));
-  zip.add('xl/sharedStrings.xml', strings.toXml());
+  zip.add('xl/sharedStrings.xml', ctx.strings.toXml());
   return zip.toUint8Array(now);
 }
 
-export const _internal = { worksheetXml, SharedStrings, STYLE_DATE, STYLE_DATETIME, STYLE_DEFAULT };
+export const _internal = { worksheetXml, SharedStrings, estimateNumberWidth };

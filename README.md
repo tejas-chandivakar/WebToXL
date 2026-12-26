@@ -6,8 +6,9 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 1 of 17** (core XLSX writer). HTML tables, styling, formulas,
-> charts and more are on the way. See [ROADMAP.md](ROADMAP.md).
+> Status: **Phase 2 of 17** done (core writer + data types & number formats).
+> HTML tables, styling, formulas, charts and more are on the way.
+> See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
 
@@ -60,6 +61,35 @@ wb.download('report.xlsx');          // browser
 | `bigint` | Number, or text beyond 15-digit precision |
 | `new CellError('#N/A')` | Excel error value |
 | `null` / `undefined` | Empty cell |
+
+## Type detection and number formats (Phase 2)
+
+Let WebToXL read text the way a person does — currencies, percentages and dates
+become real Excel values with the right format:
+
+```js
+import { Workbook, numberFormat } from 'webtoxl';
+
+const wb = new Workbook({ detectTypes: true });   // on for the whole workbook
+const ws = wb.addSheet('Sales');
+
+ws.addRow(['₹1,250.50', '25%', '26/12/2026', '00123']);
+// → 1250.5 (₹ currency), 0.25 (percent), a real date, and "00123" kept as text
+
+// Or set a format yourself (preset name or Excel code):
+ws.setValue('A3', 0.1875, { numFmt: 'percent2' });        // 18.75%
+ws.setValue('B3', 1234.5, { numFmt: numberFormat.currency('$') });
+ws.setValue('C3', 12345678, { numFmt: numberFormat.indian(0) }); // 1,23,45,678
+```
+
+Options (on the `Workbook`, or per `setValue` / `addRow` call): `detectTypes`,
+`decimalSeparator` (`.`/`,`), `dateOrder` (`DMY`/`MDY`/`YMD`), and per-type
+switches `dates`, `currencies`, `percentages`, `booleans`.
+
+Format builders in `numberFormat`: `decimal`, `percent`, `currency`,
+`accounting`, `indian`, `scientific`, `fraction`. Presets by name: `integer`,
+`thousands`, `thousands2`, `percent`, `percent2`, `date`, `datetime`, `time`,
+`text`, and more.
 
 ## Development
 

@@ -1,4 +1,5 @@
 import { encodeCell } from '../utils/cellRef.js';
+import { resolveFormat } from '../format/numFmt.js';
 
 export const ERROR_VALUES = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A']);
 
@@ -50,11 +51,31 @@ export function normalizeValue(input) {
 
 export class Cell {
   #data = null;
+  #numFmt = null;
 
   constructor(row, col, value) {
     this.row = row;
     this.col = col;
     if (value !== undefined) this.value = value;
+  }
+
+  /**
+   * Number format: a preset name ("percent", "date", "thousands2"...) or an
+   * Excel format code ("#,##0.00", "0.0%"). null means General (dates get a
+   * date format automatically).
+   */
+  get numFmt() {
+    return this.#numFmt;
+  }
+
+  set numFmt(format) {
+    this.#numFmt = resolveFormat(format);
+  }
+
+  /** Fluent form of `numFmt`. */
+  format(format) {
+    this.numFmt = format;
+    return this;
   }
 
   get address() {

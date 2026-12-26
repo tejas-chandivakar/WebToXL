@@ -7,13 +7,19 @@ export class Workbook {
   /** @type {Worksheet[]} */
   #sheets = [];
 
-  constructor({ properties } = {}) {
-    /**
-     * Document properties shown in File → Info.
-     * @type {{ title?: string, subject?: string, creator?: string, keywords?: string,
-     *          description?: string, company?: string, created?: Date, modified?: Date }}
-     */
+  /**
+   * @param {object} [options]
+   * @param {object} [options.properties] title, subject, creator, keywords, description, company, created, modified
+   * @param {boolean} [options.date1904] use the 1904 date system (old Mac Excel files)
+   * @param {boolean} [options.detectTypes] turn text such as "₹1,250" or "26/12/2026" into numbers and dates
+   * @param {'.'|','} [options.decimalSeparator] for type detection, default '.'
+   * @param {'DMY'|'MDY'|'YMD'} [options.dateOrder] for ambiguous dates such as 05/06/2026, default 'DMY'
+   */
+  constructor({ properties, date1904 = false, ...parseOptions } = {}) {
     this.properties = { ...properties };
+    this.date1904 = Boolean(date1904);
+    /** Defaults for setValue / addRow type detection. */
+    this.parseOptions = { detectTypes: false, ...parseOptions };
   }
 
   /** @returns {Worksheet[]} a copy of the sheet list, in tab order */

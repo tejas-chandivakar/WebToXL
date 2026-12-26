@@ -22,14 +22,15 @@ The foundation every later phase builds on.
 - [x] Document properties (title, subject, creator, keywords, description, company)
 - [x] Output: `Uint8Array`, `Blob`, browser `download()`
 
-## Phase 2: Data types and number formats
-- [ ] Number format registry (built-in IDs + custom formats)
-- [ ] Currency, percentage, accounting, fraction, scientific
-- [ ] Indian lakh/crore format
-- [ ] Type detection from strings (number, ₹/$/€ currency, %, dates, booleans)
-- [ ] Locale-aware parsing (`1,00,000` vs `100,000`, `,` vs `.` decimal)
-- [ ] Keep leading zeros / phone / PIN as text
-- [ ] 1904 date system option
+## Phase 2: Data types and number formats ✅
+- [x] Number format registry with style de-duplication (built-in IDs + custom formats)
+- [x] Currency, percentage, accounting, fraction, scientific builders
+- [x] Indian lakh/crore format
+- [x] Type detection from strings (number, ₹/$/€/Rs/INR currency, %, dates, times, booleans)
+- [x] Locale-aware parsing (`1,00,000` vs `100,000`, `,` vs `.` decimal, space grouping)
+- [x] Keep leading zeros / phone / 16+ digit codes as text
+- [x] Dates: ISO, D/M/Y, M/D/Y, "26 Dec 2026", "December 26, 2026", with time; impossible dates stay text
+- [x] 1904 date system option
 
 ## Phase 3: HTML parsing and input sources
 - [ ] `<table>` from selector, element or HTML string

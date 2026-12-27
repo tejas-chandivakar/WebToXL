@@ -2,16 +2,24 @@ import { ZipReader, hasSyncInflate } from '../zip/ZipReader.js';
 import { parseStyles, classifyFormat } from './readStyles.js';
 import { serialToDate } from '../utils/date.js';
 
+/** Strip namespace prefix: 'x:row' → 'row', 'row' → 'row'. */
+function localName(name) {
+  const i = name.indexOf(':');
+  return i < 0 ? name : name.substring(i + 1);
+}
+
 function parseXml(text) {
   const tags = [];
-  const re = /<(\/?)([\w:.]+)((?:\s+[\w:.-]+="[^"]*")*)\s*(\/?)>/g;
+  // Supports both double- and single-quoted attributes.
+  const re = /<(\/?)([\w:.]+)((?:\s+[\w:.-]+(?:="[^"]*"|='[^']*'))*)\s*(\/?)>/g;
   let m;
   while ((m = re.exec(text)) !== null) {
-    const [, closing, name, attrStr, selfClose] = m;
+    const [, closing, rawName, attrStr, selfClose] = m;
+    const name = localName(rawName);
     const attrs = {};
-    const ar = /\s([\w:.-]+)="([^"]*)"/g;
+    const ar = /\s([\w:.-]+)(?:="([^"]*)"|='([^']*)')/g;
     let am;
-    while ((am = ar.exec(attrStr)) !== null) attrs[am[1]] = am[2];
+    while ((am = ar.exec(attrStr)) !== null) attrs[am[1]] = am[2] ?? am[3];
     const start = m.index;
     const end = m.index + m[0].length;
     if (closing) {
@@ -25,8 +33,19 @@ function parseXml(text) {
   return tags;
 }
 
+function decodeEntities(s) {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&amp;/g, '&'); // last: other entities expand to '&'-prefixed text
+}
+
 function textBetween(xml, openEnd, closeStart) {
-  return xml.substring(openEnd, closeStart).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  return decodeEntities(xml.substring(openEnd, closeStart));
 }
 
 function findTag(tags, name, startIdx = 0) {
@@ -58,6 +77,11 @@ function parseSharedStrings(xml) {
       let text = '';
       const closeIdx = findClose(tags, 'si', i);
       for (let j = i + 1; j < closeIdx; j++) {
+        // Skip <rPh> phonetic runs (CJK annotation).
+        if (tags[j].name === 'rPh') {
+          if (tags[j].type === 'open') j = findClose(tags, 'rPh', j);
+          continue;
+        }
         if (tags[j].name === 't' && tags[j].type === 'open') {
           const nextClose = findClose(tags, 't', j);
           if (nextClose > j) text += textBetween(xml, tags[j].end, tags[nextClose].start);
@@ -115,18 +139,29 @@ function parseSheet(xml, sharedStrings) {
   const merges = [];
   let maxCol = 0;
   let maxRow = 0;
+  let inferredRow = 0;
 
   let i = 0;
   while (i < tags.length) {
     if (tags[i].name === 'row' && tags[i].type === 'open') {
-      const rowNum = parseInt(tags[i].attrs.r, 10);
+      const rAttr = tags[i].attrs.r;
+      const rowNum = rAttr ? parseInt(rAttr, 10) : ++inferredRow;
+      inferredRow = rowNum;
       if (rowNum > maxRow) maxRow = rowNum;
       const rowClose = findClose(tags, 'row', i);
       const cells = [];
+      let inferredCol = 0;
 
       for (let j = i + 1; j < rowClose; j++) {
         if (tags[j].name === 'c' && (tags[j].type === 'open' || tags[j].type === 'self')) {
-          const ref = tags[j].attrs.r;
+          let ref = tags[j].attrs.r;
+          if (!ref) {
+            inferredCol++;
+            ref = colLetter(inferredCol) + rowNum;
+          } else {
+            const refParsed = parseCellRef(ref);
+            if (refParsed) inferredCol = refParsed.col;
+          }
           const type = tags[j].attrs.t;
           const style = tags[j].attrs.s;
           let value = null;
@@ -135,14 +170,23 @@ function parseSheet(xml, sharedStrings) {
           if (tags[j].type === 'open') {
             const cClose = findClose(tags, 'c', j);
             for (let k = j + 1; k < cClose; k++) {
-              if (tags[k].name === 'v' && tags[k].type === 'open') {
-                const vClose = findClose(tags, 'v', k);
-                value = textBetween(xml, tags[k].end, tags[vClose].start);
-                k = vClose;
-              } else if (tags[k].name === 'f' && tags[k].type === 'open') {
-                const fClose = findClose(tags, 'f', k);
-                formula = textBetween(xml, tags[k].end, tags[fClose].start);
-                k = fClose;
+              if (tags[k].name === 'v') {
+                if (tags[k].type === 'self') {
+                  value = ''; // empty <v/>
+                } else if (tags[k].type === 'open') {
+                  const vClose = findClose(tags, 'v', k);
+                  value = textBetween(xml, tags[k].end, tags[vClose].start);
+                  k = vClose;
+                }
+              } else if (tags[k].name === 'f') {
+                if (tags[k].type === 'self') {
+                  // Shared-formula reference (<f t="shared" si="0"/>); no formula text
+                  // but the cached <v> still carries the value.
+                } else if (tags[k].type === 'open') {
+                  const fClose = findClose(tags, 'f', k);
+                  formula = textBetween(xml, tags[k].end, tags[fClose].start);
+                  k = fClose;
+                }
               } else if (tags[k].name === 'is' && tags[k].type === 'open') {
                 const isClose = findClose(tags, 'is', k);
                 let inlineStr = '';

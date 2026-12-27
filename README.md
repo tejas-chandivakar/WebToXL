@@ -6,12 +6,12 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 12 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 13 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
 > conditional formatting, images, charts, protection, print setup,
-> DEFLATE compression, XLSX reader).
-> Other formats are next.
+> DEFLATE compression, XLSX reader, CSV/TSV/JSON/Markdown/HTML export).
+> Formula engine is next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -421,4 +421,21 @@ reader.toJSON();          // [{ A1: 'Name', B1: 42 }, ...]
 reader.toObjects();       // [{ Name: 'Alice', Age: 30 }, ...]
 reader.toHTML();          // '<table>...'
 reader.readSheet('Sheet1'); // { rows, merges, maxRow, maxCol }
+```
+
+## Export formats (Phase 13)
+
+```js
+import { Workbook, toCsv, toTsv, toMarkdown, toJsonRecords, toHtmlTable } from 'webtoxl';
+
+const wb = new Workbook();
+const ws = wb.addSheet('S');
+ws.addRow(['Name', 'Age']); ws.addRow(['Alice', 30]);
+
+toCsv(ws);                  // 'Name,Age\r\nAlice,30'
+toCsv(ws, { bom: true });   // with UTF-8 BOM
+toTsv(ws);                  // tab-separated
+toMarkdown(ws);              // '| Name | Age |\n| --- | --- |\n...'
+toJsonRecords(ws);           // [{ Name: 'Alice', Age: 30 }]
+toHtmlTable(ws, { caption: 'People' }); // '<table>...'
 ```

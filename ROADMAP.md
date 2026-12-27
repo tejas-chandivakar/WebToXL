@@ -146,13 +146,13 @@ The foundation every later phase builds on.
 - [x] Reads files from openpyxl and real Microsoft Excel
 - [ ] *(deferred)* Read styles/images/charts, lossless round-trip, encrypted files
 
-## Phase 13: Other formats
-- [ ] CSV (BOM, delimiter), TSV, JSON, Markdown, HTML
-- [ ] ODS
-- [ ] XLTX template, XLSM (preserve existing macros)
-- [ ] SpreadsheetML 2003, legacy XLS (optional)
-- [ ] PDF, PNG snapshot
-- [ ] Template fill (mail-merge style)
+## Phase 13: Other formats ✅
+- [x] CSV export (BOM, custom delimiter, proper escaping)
+- [x] TSV export
+- [x] JSON records export (header-keyed objects)
+- [x] Markdown table export
+- [x] HTML table export (with caption, className, XSS-safe escaping)
+- [ ] *(deferred)* ODS, XLTX/XLSM, SpreadsheetML 2003, legacy XLS, PDF/PNG snapshot, template fill
 
 ## Phase 14: Formula calculation engine
 - [ ] Tokenizer + parser (AST)

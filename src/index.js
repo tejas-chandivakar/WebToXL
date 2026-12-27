@@ -2,6 +2,7 @@
 
 export { Workbook, XLSX_MIME } from './core/Workbook.js';
 export { XlsxReader } from './xlsx/XlsxReader.js';
+export { toCsv, toTsv, toMarkdown, toJsonRecords, toHtmlTable } from './export/csv.js';
 export { Worksheet, validateSheetName } from './core/Worksheet.js';
 export { Cell, CellError } from './core/Cell.js';
 export { Formula, formula } from './core/Formula.js';
@@ -41,7 +42,7 @@ export {
   writeObjectsToSheet,
 } from './sources/data.js';
 
-export const VERSION = '0.12.0';
+export const VERSION = '0.13.0';
 
 /** Shortcut: HTML (selector in a browser, or markup) → .xlsx bytes. */
 export function htmlToXlsx(input, options = {}) {

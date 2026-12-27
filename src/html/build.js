@@ -21,7 +21,7 @@ function resolveCell(rawText, attrs, parse) {
   const forcedValue = attrs['data-xl-value'] ?? attrs['data-value'];
   const raw = forcedValue !== undefined ? forcedValue : rawText;
   const forcedType = (attrs['data-xl-type'] ?? attrs['data-type'] ?? '').toLowerCase();
-  const forcedFmt = attrs['data-xl-format'] ?? attrs['data-xl-numfmt'] ?? attrs['data-format'];
+  const forcedFmt = attrs['data-xl-format'] ?? attrs['data-xl-numfmt'] ?? attrs['data-numfmt'] ?? attrs['data-format'];
 
   let value, numFmt = null;
   switch (forcedType) {
@@ -71,7 +71,11 @@ export function writeTableToSheet(ws, table, options = {}) {
     const parse = { ...ws.workbook.parseOptions, ...opt, detectTypes: header ? opt.headerDetectTypes : opt.detectTypes };
     const { value, numFmt } = resolveCell(cell.text, cell.attrs, parse);
     const target = ws.cell(r0 + cell.row + 1, c0 + cell.col + 1);
-    if (value !== null && value !== '') {
+    const formulaExpr = cell.attrs?.['data-formula'] ?? cell.attrs?.['data-xl-formula'];
+    if (formulaExpr) {
+      target.setFormula(formulaExpr, value ?? null);
+      if (numFmt) target.numFmt = numFmt;
+    } else if (value !== null && value !== '') {
       target.value = value;
       if (numFmt) target.numFmt = numFmt;
     }
@@ -101,6 +105,29 @@ export function writeTableToSheet(ws, table, options = {}) {
 
   for (const m of table.merges) {
     ws.merge(r0 + m.top + 1, c0 + m.left + 1, r0 + m.bottom + 1, c0 + m.right + 1);
+  }
+
+  // Propagate anchor cell borders to merge edge cells so Excel renders them.
+  if (opt.styles) {
+    for (const m of table.merges) {
+      const tr = r0 + m.top + 1, lc = c0 + m.left + 1;
+      const br = r0 + m.bottom + 1, rc = c0 + m.right + 1;
+      const anchor = ws.cell(tr, lc);
+      const bdr = anchor._style?.border;
+      if (!bdr) continue;
+      // Every edge cell of the merge gets the matching border side.
+      for (let r = tr; r <= br; r++) {
+        for (let c = lc; c <= rc; c++) {
+          if (r === tr && c === lc) continue; // anchor already styled
+          const patch = {};
+          if (r === tr && bdr.top) patch.top = bdr.top;
+          if (r === br && bdr.bottom) patch.bottom = bdr.bottom;
+          if (c === lc && bdr.left) patch.left = bdr.left;
+          if (c === rc && bdr.right) patch.right = bdr.right;
+          if (Object.keys(patch).length) ws.cell(r, c).applyStyle({ border: patch });
+        }
+      }
+    }
   }
 
   if (opt.autoFit !== false) {

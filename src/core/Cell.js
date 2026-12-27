@@ -261,7 +261,7 @@ export class Cell {
   }
 
   get isEmptyForWriter() {
-    return this.#data === null && this.#formula === null && this.#link === null && this.#comment === null;
+    return this.#data === null && this.#formula === null && this.#link === null && this.#comment === null && this.#style === null;
   }
 
   /** @internal normalized data for writers */

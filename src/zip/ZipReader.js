@@ -1,14 +1,12 @@
 import { crc32 } from './crc32.js';
+import { inflateRawSync } from '#zlib';
 
-let _inflateRawSync = null;
-try {
-  const zlib = await import('node:zlib');
-  _inflateRawSync = zlib.inflateRawSync;
-} catch {}
+/** True in Node.js (sync inflate available), false in the browser. */
+export const hasSyncInflate = typeof inflateRawSync === 'function';
 
 async function inflateAsync(data) {
-  if (_inflateRawSync) {
-    const r = _inflateRawSync(data);
+  if (hasSyncInflate) {
+    const r = inflateRawSync(data);
     return new Uint8Array(r.buffer, r.byteOffset, r.byteLength);
   }
   if (typeof globalThis.DecompressionStream === 'function') {
@@ -30,12 +28,14 @@ async function inflateAsync(data) {
     for (const c of chunks) { out.set(c, off); off += c.length; }
     return out;
   }
-  throw new Error('No inflate implementation available');
+  throw new Error('No inflate implementation available (needs Node.js zlib or DecompressionStream)');
 }
 
 function inflateSync(data) {
-  if (!_inflateRawSync) throw new Error('Sync inflate requires Node.js zlib');
-  const r = _inflateRawSync(data);
+  if (!hasSyncInflate) {
+    throw new Error('Sync inflate requires Node.js zlib. In the browser, use `await XlsxReader.load(bytes)` instead of `XlsxReader.from(bytes)`.');
+  }
+  const r = inflateRawSync(data);
   return new Uint8Array(r.buffer, r.byteOffset, r.byteLength);
 }
 
@@ -49,9 +49,30 @@ export class ZipReader {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const len = bytes.length;
 
+    // Detect legacy .xls (OLE2 / BIFF) files.
+    if (len >= 8 && view.getUint32(0, false) === 0xD0CF11E0 && view.getUint32(4, false) === 0xA1B11AE1) {
+      throw new Error(
+        'This is a legacy .xls file (OLE2/BIFF format), not .xlsx. ' +
+        'Convert it to .xlsx in Excel or LibreOffice before reading.',
+      );
+    }
+
     let eocdPos = len - 22;
     while (eocdPos >= 0 && view.getUint32(eocdPos, true) !== 0x06054b50) eocdPos--;
     if (eocdPos < 0) throw new Error('Not a ZIP file (EOCD not found)');
+
+    // Detect ZIP64 (unsupported): EOCD64 locator sits right before the EOCD.
+    if (eocdPos >= 20 && view.getUint32(eocdPos - 20, true) === 0x07064b50) {
+      throw new Error(
+        'This file uses ZIP64 extensions (> 4 GB or > 65 535 entries), which are not supported.',
+      );
+    }
+    // Also flag ZIP64 when EOCD values overflow.
+    if (view.getUint32(eocdPos + 16, true) === 0xFFFFFFFF || view.getUint16(eocdPos + 10, true) === 0xFFFF) {
+      throw new Error(
+        'This file uses ZIP64 extensions (> 4 GB or > 65 535 entries), which are not supported.',
+      );
+    }
 
     const count = view.getUint16(eocdPos + 10, true);
     let p = view.getUint32(eocdPos + 16, true);
@@ -78,6 +99,13 @@ export class ZipReader {
       });
 
       p += 46 + nameLen + extraLen + commentLen;
+    }
+
+    // Detect encrypted .xlsx files (password-protected).
+    if (this.#entries.has('EncryptedPackage')) {
+      throw new Error(
+        'This .xlsx file is encrypted (password-protected). Decrypt or remove the password before reading.',
+      );
     }
   }
 

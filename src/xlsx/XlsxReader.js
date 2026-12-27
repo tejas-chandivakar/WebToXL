@@ -1,15 +1,25 @@
-import { ZipReader } from '../zip/ZipReader.js';
+import { ZipReader, hasSyncInflate } from '../zip/ZipReader.js';
+import { parseStyles, classifyFormat } from './readStyles.js';
+import { serialToDate } from '../utils/date.js';
+
+/** Strip namespace prefix: 'x:row' → 'row', 'row' → 'row'. */
+function localName(name) {
+  const i = name.indexOf(':');
+  return i < 0 ? name : name.substring(i + 1);
+}
 
 function parseXml(text) {
   const tags = [];
-  const re = /<(\/?)([\w:.]+)((?:\s+[\w:.-]+="[^"]*")*)\s*(\/?)>/g;
+  // Supports both double- and single-quoted attributes.
+  const re = /<(\/?)([\w:.]+)((?:\s+[\w:.-]+(?:="[^"]*"|='[^']*'))*)\s*(\/?)>/g;
   let m;
   while ((m = re.exec(text)) !== null) {
-    const [, closing, name, attrStr, selfClose] = m;
+    const [, closing, rawName, attrStr, selfClose] = m;
+    const name = localName(rawName);
     const attrs = {};
-    const ar = /\s([\w:.-]+)="([^"]*)"/g;
+    const ar = /\s([\w:.-]+)(?:="([^"]*)"|='([^']*)')/g;
     let am;
-    while ((am = ar.exec(attrStr)) !== null) attrs[am[1]] = am[2];
+    while ((am = ar.exec(attrStr)) !== null) attrs[am[1]] = am[2] ?? am[3];
     const start = m.index;
     const end = m.index + m[0].length;
     if (closing) {
@@ -23,8 +33,19 @@ function parseXml(text) {
   return tags;
 }
 
+function decodeEntities(s) {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&amp;/g, '&'); // last: other entities expand to '&'-prefixed text
+}
+
 function textBetween(xml, openEnd, closeStart) {
-  return xml.substring(openEnd, closeStart).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  return decodeEntities(xml.substring(openEnd, closeStart));
 }
 
 function findTag(tags, name, startIdx = 0) {
@@ -56,6 +77,11 @@ function parseSharedStrings(xml) {
       let text = '';
       const closeIdx = findClose(tags, 'si', i);
       for (let j = i + 1; j < closeIdx; j++) {
+        // Skip <rPh> phonetic runs (CJK annotation).
+        if (tags[j].name === 'rPh') {
+          if (tags[j].type === 'open') j = findClose(tags, 'rPh', j);
+          continue;
+        }
         if (tags[j].name === 't' && tags[j].type === 'open') {
           const nextClose = findClose(tags, 't', j);
           if (nextClose > j) text += textBetween(xml, tags[j].end, tags[nextClose].start);
@@ -107,79 +133,130 @@ function parseCellRef(ref) {
   return { col: decodeCol(m[1]), row: parseInt(m[2], 10) };
 }
 
+/**
+ * Streaming sheet parser.
+ * Single pass over the XML: no intermediate tag array, no large allocations.
+ * Processes one regex match at a time with a lightweight state machine.
+ */
 function parseSheet(xml, sharedStrings) {
-  const tags = parseXml(xml);
   const rows = [];
   const merges = [];
-  let maxCol = 0;
-  let maxRow = 0;
+  let maxCol = 0, maxRow = 0, inferredRow = 0;
 
-  let i = 0;
-  while (i < tags.length) {
-    if (tags[i].name === 'row' && tags[i].type === 'open') {
-      const rowNum = parseInt(tags[i].attrs.r, 10);
-      if (rowNum > maxRow) maxRow = rowNum;
-      const rowClose = findClose(tags, 'row', i);
-      const cells = [];
+  // Per-row state
+  let cells = null, rowNum = 0, inferredCol = 0;
+  // Per-cell state
+  let ref = '', cellT = null, cellS = null, value = null, formula = null;
+  let inlineStr = '', inIs = false, inRPh = false;
+  // Text-capture state
+  let captureTarget = '', captureStart = 0;
 
-      for (let j = i + 1; j < rowClose; j++) {
-        if (tags[j].name === 'c' && (tags[j].type === 'open' || tags[j].type === 'self')) {
-          const ref = tags[j].attrs.r;
-          const type = tags[j].attrs.t;
-          const style = tags[j].attrs.s;
-          let value = null;
-          let formula = null;
+  const tagRe = /<(\/?)([\w:.]+)((?:\s+[\w:.-]+(?:="[^"]*"|='[^']*'))*)\s*(\/?)>/g;
+  const attrRe = /\s([\w:.-]+)(?:="([^"]*)"|='([^']*)')/g;
 
-          if (tags[j].type === 'open') {
-            const cClose = findClose(tags, 'c', j);
-            for (let k = j + 1; k < cClose; k++) {
-              if (tags[k].name === 'v' && tags[k].type === 'open') {
-                const vClose = findClose(tags, 'v', k);
-                value = textBetween(xml, tags[k].end, tags[vClose].start);
-                k = vClose;
-              } else if (tags[k].name === 'f' && tags[k].type === 'open') {
-                const fClose = findClose(tags, 'f', k);
-                formula = textBetween(xml, tags[k].end, tags[fClose].start);
-                k = fClose;
-              } else if (tags[k].name === 'is' && tags[k].type === 'open') {
-                const isClose = findClose(tags, 'is', k);
-                let inlineStr = '';
-                for (let m = k + 1; m < isClose; m++) {
-                  if (tags[m].name === 't' && tags[m].type === 'open') {
-                    const tClose = findClose(tags, 't', m);
-                    inlineStr += textBetween(xml, tags[m].end, tags[tClose].start);
-                    m = tClose;
-                  }
-                }
-                value = inlineStr;
-                k = isClose;
-              }
-            }
-            j = cClose;
-          }
+  function attrs(s) {
+    if (!s) return {};
+    const o = {};
+    attrRe.lastIndex = 0;
+    let am;
+    while ((am = attrRe.exec(s)) !== null) o[am[1]] = am[2] ?? am[3];
+    return o;
+  }
 
-          if (type === 's' && value !== null) {
-            value = sharedStrings[parseInt(value, 10)] ?? value;
-          } else if (type === 'b') {
-            value = value === '1';
-          } else if (type !== 'str' && type !== 'inlineStr' && type !== 'e' && value !== null) {
-            const n = Number(value);
-            if (!Number.isNaN(n)) value = n;
-          }
+  function emitCell() {
+    if (inlineStr) value = inlineStr;
+    let v = value;
+    if (cellT === 's' && v !== null) {
+      v = sharedStrings[parseInt(v, 10)] ?? v;
+    } else if (cellT === 'b') {
+      v = v === '1';
+    } else if (cellT !== 'str' && cellT !== 'inlineStr' && cellT !== 'e' && v !== null) {
+      const n = Number(v);
+      if (!Number.isNaN(n)) v = n;
+    }
+    const p = parseCellRef(ref);
+    if (p && p.col > maxCol) maxCol = p.col;
+    cells.push({ ref, value: v, formula, type: cellT, style: cellS ? parseInt(cellS, 10) : null });
+  }
 
-          const parsed = parseCellRef(ref);
-          if (parsed && parsed.col > maxCol) maxCol = parsed.col;
-          cells.push({ ref, value, formula, type, style: style ? parseInt(style, 10) : null });
-        }
+  function initCell(a) {
+    ref = a.r;
+    if (!ref) { inferredCol++; ref = colLetter(inferredCol) + rowNum; }
+    else { const rp = parseCellRef(ref); if (rp) inferredCol = rp.col; }
+    cellT = a.t ?? null; cellS = a.s ?? null;
+    value = null; formula = null; inlineStr = ''; inIs = false; inRPh = false;
+  }
+
+  let m;
+  while ((m = tagRe.exec(xml)) !== null) {
+    const isClose = m[1] === '/';
+    const name = localName(m[2]);
+    const isSelf = m[4] === '/';
+    const end = m.index + m[0].length;
+
+    // ---- Text capture mode (inside <v>, <f>, or <t>) ----
+    if (captureTarget) {
+      if (isClose && name === captureTarget) {
+        const text = decodeEntities(xml.substring(captureStart, m.index));
+        if (captureTarget === 'v') value = text;
+        else if (captureTarget === 'f') formula = text;
+        else if (captureTarget === 't' && !inRPh) inlineStr += text;
+        captureTarget = '';
       }
+      continue; // skip all other tags while capturing text
+    }
 
-      rows.push({ row: rowNum, cells });
-      i = rowClose + 1;
-    } else if (tags[i].name === 'mergeCell' && (tags[i].type === 'self' || tags[i].type === 'open')) {
-      merges.push(tags[i].attrs.ref);
-      i++;
-    } else {
-      i++;
+    // ---- Row ----
+    if (name === 'row') {
+      if (!isClose && !isSelf) {
+        const a = attrs(m[3]);
+        rowNum = a.r ? parseInt(a.r, 10) : ++inferredRow;
+        inferredRow = rowNum;
+        if (rowNum > maxRow) maxRow = rowNum;
+        cells = [];
+        inferredCol = 0;
+      } else if (isClose && cells) {
+        rows.push({ row: rowNum, cells });
+        cells = null;
+      }
+      continue;
+    }
+
+    // Everything below requires an open row.
+    if (!cells) {
+      // Merge cells can be outside <sheetData>.
+      if (name === 'mergeCell') {
+        const a = attrs(m[3]);
+        if (a.ref) merges.push(a.ref);
+      }
+      continue;
+    }
+
+    // ---- Cell ----
+    if (name === 'c') {
+      if (isSelf) { initCell(attrs(m[3])); emitCell(); }
+      else if (!isClose) { initCell(attrs(m[3])); }
+      else { emitCell(); } // </c>
+      continue;
+    }
+
+    // ---- Value / formula / inline-string parts (inside a cell) ----
+    if (name === 'v') {
+      if (isSelf) value = '';
+      else if (!isClose) { captureTarget = 'v'; captureStart = end; }
+    } else if (name === 'f') {
+      if (!isClose && !isSelf) { captureTarget = 'f'; captureStart = end; }
+    } else if (name === 'is') {
+      if (!isClose && !isSelf) inIs = true;
+      else if (isClose) inIs = false;
+    } else if (name === 'rPh') {
+      if (!isClose && !isSelf) inRPh = true;
+      else if (isClose) inRPh = false;
+    } else if (name === 't' && inIs && !inRPh) {
+      if (!isClose && !isSelf) { captureTarget = 't'; captureStart = end; }
+    } else if (name === 'mergeCell') {
+      const a = attrs(m[3]);
+      if (a.ref) merges.push(a.ref);
     }
   }
 
@@ -191,32 +268,99 @@ export class XlsxReader {
   #sharedStrings;
   #workbook;
   #wbRels;
+  #styles;     // { numFmtById: Map<number,string>, cellXfs: Array<{numFmtId}> }
+  #date1904;   // boolean
+  #cache = new Map(); // path -> pre-fetched text (populated by load())
 
   constructor(zip) {
     this.#zip = zip;
   }
 
+  /**
+   * Node.js: build a reader synchronously (needs node:zlib).
+   * Throws in the browser with a message pointing at load().
+   */
   static from(bytes) {
+    if (!hasSyncInflate) {
+      throw new Error(
+        'XlsxReader.from() needs Node.js zlib. In the browser, use `await XlsxReader.load(bytes)` instead.',
+      );
+    }
+    return new XlsxReader(new ZipReader(bytes));
+  }
+
+  /**
+   * Universal entry point. Reads every XML part through the async path
+   * (DecompressionStream in the browser, node:zlib in Node), caches the
+   * strings, and resolves to a reader on which all existing sync methods
+   * (sheetNames, readSheet, toJSON, toObjects, toHTML) work.
+   */
+  static async load(bytes) {
     const zip = new ZipReader(bytes);
-    return new XlsxReader(zip);
+    const reader = new XlsxReader(zip);
+    await reader.#preload();
+    return reader;
+  }
+
+  async #preload() {
+    const need = ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels'];
+    for (const path of need) {
+      if (this.#zip.has(path)) this.#cache.set(path, await this.#zip.readText(path));
+    }
+    for (const optional of ['xl/sharedStrings.xml', 'xl/styles.xml']) {
+      if (this.#zip.has(optional)) this.#cache.set(optional, await this.#zip.readText(optional));
+    }
+    // Parse workbook now to discover sheet paths, then pre-read every sheet.
+    const wbXml = this.#cache.get('xl/workbook.xml');
+    if (wbXml) {
+      const wb = parseWorkbook(wbXml);
+      const relsXml = this.#cache.get('xl/_rels/workbook.xml.rels');
+      const rels = relsXml ? parseRels(relsXml) : new Map();
+      for (const sheet of wb.sheets) {
+        const rel = rels.get(sheet.rId);
+        if (!rel) continue;
+        const target = rel.target.startsWith('/') ? rel.target.slice(1) : `xl/${rel.target}`;
+        if (this.#zip.has(target) && !this.#cache.has(target)) {
+          this.#cache.set(target, await this.#zip.readText(target));
+        }
+      }
+    }
+  }
+
+  /** Internal: prefer the cached (async-fetched) string over sync re-read. */
+  #text(path) {
+    if (this.#cache.has(path)) return this.#cache.get(path);
+    return this.#zip.readTextSync(path);
   }
 
   #init() {
     if (this.#workbook) return;
-    const wbXml = this.#zip.readTextSync('xl/workbook.xml');
+    const wbXml = this.#text('xl/workbook.xml');
     this.#workbook = parseWorkbook(wbXml);
-    const relsXml = this.#zip.readTextSync('xl/_rels/workbook.xml.rels');
+    this.#date1904 = /date1904\s*=\s*["'](?:1|true)["']/i.test(wbXml);
+    const relsXml = this.#text('xl/_rels/workbook.xml.rels');
     this.#wbRels = parseRels(relsXml);
     const ssPath = 'xl/sharedStrings.xml';
-    this.#sharedStrings = this.#zip.has(ssPath) ? parseSharedStrings(this.#zip.readTextSync(ssPath)) : [];
+    this.#sharedStrings = this.#zip.has(ssPath) ? parseSharedStrings(this.#text(ssPath)) : [];
+    const stylesPath = 'xl/styles.xml';
+    this.#styles = this.#zip.has(stylesPath)
+      ? parseStyles(this.#text(stylesPath))
+      : parseStyles(null);
   }
+
+  /** Whether the workbook uses the 1904 date system (old Mac files). */
+  get date1904() { this.#init(); return this.#date1904; }
 
   get sheetNames() {
     this.#init();
     return this.#workbook.sheets.map(s => s.name);
   }
 
-  readSheet(nameOrIndex = 0) {
+  /**
+   * @param {string|number} nameOrIndex
+   * @param {{ dates?: boolean }} [options]
+   */
+  readSheet(nameOrIndex = 0, options = {}) {
     this.#init();
     const sheet = typeof nameOrIndex === 'number'
       ? this.#workbook.sheets[nameOrIndex]
@@ -225,8 +369,34 @@ export class XlsxReader {
     const rel = this.#wbRels.get(sheet.rId);
     if (!rel) throw new Error(`No relationship found for sheet ${sheet.name}`);
     const target = rel.target.startsWith('/') ? rel.target.slice(1) : `xl/${rel.target}`;
-    const sheetXml = this.#zip.readTextSync(target);
-    return parseSheet(sheetXml, this.#sharedStrings);
+    const sheetXml = this.#text(target);
+    const parsed = parseSheet(sheetXml, this.#sharedStrings);
+
+    // Enrich cells with numFmt and kind, optionally converting date serials.
+    const dates = options.dates !== false; // default true
+    for (const row of parsed.rows) {
+      for (const cell of row.cells) {
+        const xf = cell.style != null ? this.#styles.cellXfs[cell.style] : null;
+        const numFmtId = xf?.numFmtId ?? 0;
+        const code = this.#styles.numFmtById.get(numFmtId) ?? 'General';
+        cell.numFmt = code;
+
+        if (cell.type === 'e') {
+          cell.kind = 'error';
+        } else if (cell.type === 'b') {
+          cell.kind = 'boolean';
+        } else if (cell.type === 's' || cell.type === 'str' || cell.type === 'inlineStr') {
+          cell.kind = 'text';
+        } else {
+          cell.kind = classifyFormat(code, numFmtId);
+          if (dates && cell.kind === 'date' && typeof cell.value === 'number') {
+            cell.value = serialToDate(cell.value, { date1904: this.#date1904 });
+          }
+        }
+      }
+    }
+
+    return parsed;
   }
 
   toJSON(nameOrIndex = 0) {
@@ -242,21 +412,107 @@ export class XlsxReader {
     return result;
   }
 
-  toObjects(nameOrIndex = 0) {
-    const sheet = this.readSheet(nameOrIndex);
-    if (sheet.rows.length === 0) return [];
-    const headers = sheet.rows[0].cells.map(c => c.value);
+  /**
+   * Guess the header row in a sheet.
+   * Scans the first ~20 rows for the first row that is mostly non-empty text
+   * and that is not followed by an empty row (gap) immediately after.
+   *
+   * @param {string|number} nameOrIndex
+   * @returns {number} 1-based row number
+   */
+  detectHeaderRow(nameOrIndex = 0) {
+    const sheet = this.readSheet(nameOrIndex, { dates: false });
+    return autoDetectHeaderRow(sheet);
+  }
+
+  /**
+   * @param {string|number} nameOrIndex
+   * @param {{
+   *   headerRow?: number | 'auto',
+   *   range?: string,
+   *   skipEmptyRows?: boolean,
+   *   defval?: any,
+   *   dates?: boolean,
+   * }} [options]
+   */
+  toObjects(nameOrIndex = 0, options = {}) {
+    const {
+      headerRow: hdrOpt = 1,
+      range,
+      skipEmptyRows = true,
+      defval = null,
+      dates,
+    } = options;
+
+    const sheet = this.readSheet(nameOrIndex, { dates });
+
+    // Parse the optional range (e.g. 'B3:H200').
+    let rangeMinCol = 1, rangeMaxCol = Infinity;
+    let rangeMinRow = 1, rangeMaxRow = Infinity;
+    if (range) {
+      const parts = range.split(':');
+      const tl = parseCellRef(parts[0]);
+      const br = parts[1] ? parseCellRef(parts[1]) : null;
+      if (tl) { rangeMinCol = tl.col; rangeMinRow = tl.row; }
+      if (br) { rangeMaxCol = br.col; rangeMaxRow = br.row; }
+    }
+
+    // Build a row-indexed map of data rows within range.
+    const rowMap = new Map();
+    for (const r of sheet.rows) {
+      if (r.row < rangeMinRow || r.row > rangeMaxRow) continue;
+      rowMap.set(r.row, r);
+    }
+
+    // Determine header row.
+    let hdrRowNum;
+    if (hdrOpt === 'auto') {
+      hdrRowNum = autoDetectHeaderRow(sheet, rangeMinRow, rangeMaxRow);
+    } else {
+      hdrRowNum = hdrOpt;
+    }
+
+    const hdrRow = rowMap.get(hdrRowNum);
+    if (!hdrRow) return [];
+
+    // Build header map: colNumber -> headerName.
+    const colToHeader = new Map();
+    const usedNames = new Map(); // name -> count, for dedup
+    for (const c of hdrRow.cells) {
+      const p = parseCellRef(c.ref);
+      if (!p || p.col < rangeMinCol || p.col > rangeMaxCol) continue;
+      let name = c.value != null && c.value !== '' ? String(c.value) : null;
+      if (!name) name = `Column_${colLetter(p.col)}`;
+      // De-duplicate
+      const count = usedNames.get(name) ?? 0;
+      usedNames.set(name, count + 1);
+      if (count > 0) name = `${name}_${count + 1}`;
+      colToHeader.set(p.col, name);
+    }
+
+    // All column numbers that have headers, for filling defval.
+    const allCols = [...colToHeader.keys()].sort((a, b) => a - b);
+
     const data = [];
-    for (let i = 1; i < sheet.rows.length; i++) {
+    for (const r of sheet.rows) {
+      if (r.row <= hdrRowNum) continue;
+      if (r.row < rangeMinRow || r.row > rangeMaxRow) continue;
+      // Check empty row.
+      const inRange = r.cells.filter(c => {
+        const p = parseCellRef(c.ref);
+        return p && p.col >= rangeMinCol && p.col <= rangeMaxCol;
+      });
+      if (skipEmptyRows && inRange.every(c => c.value == null || c.value === '')) continue;
+
       const obj = {};
-      for (const c of sheet.rows[i].cells) {
-        const parsed = parseCellRef(c.ref);
-        if (parsed) {
-          const headerIdx = parsed.col - (parseCellRef(sheet.rows[0].cells[0]?.ref)?.col ?? 1);
-          if (headerIdx >= 0 && headerIdx < headers.length) {
-            obj[headers[headerIdx]] = c.value;
-          }
-        }
+      // Pre-fill all headers with defval.
+      for (const col of allCols) obj[colToHeader.get(col)] = defval;
+      // Map cells by column.
+      for (const c of inRange) {
+        const p = parseCellRef(c.ref);
+        if (!p) continue;
+        const header = colToHeader.get(p.col);
+        if (header !== undefined) obj[header] = c.value;
       }
       data.push(obj);
     }
@@ -285,4 +541,41 @@ export class XlsxReader {
 
 function escHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function colLetter(n) {
+  let s = '';
+  while (n > 0) {
+    n--;
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26);
+  }
+  return s;
+}
+
+/**
+ * Heuristic: pick the first row (in the top 20 rows within range) whose cells
+ * are mostly non-empty text and that is not followed by a gap.
+ */
+function autoDetectHeaderRow(sheet, minRow = 1, maxRow = Infinity) {
+  const rows = sheet.rows.filter(r => r.row >= minRow && r.row <= maxRow);
+  const limit = Math.min(rows.length, 20);
+  const rowNums = new Set(rows.map(r => r.row));
+
+  for (let i = 0; i < limit; i++) {
+    const r = rows[i];
+    if (r.cells.length === 0) continue;
+    // Count how many cells are non-empty text.
+    let textCount = 0;
+    for (const c of r.cells) {
+      if (c.value != null && c.value !== '' && typeof c.value === 'string') textCount++;
+    }
+    // "mostly": at least half the cells are non-empty text.
+    if (textCount < r.cells.length / 2) continue;
+    // Not followed by a gap — the row immediately after must exist in the data,
+    // or this is the boundary of the range.
+    if (rowNums.has(r.row + 1) || r.row + 1 > maxRow) return r.row;
+  }
+  // Fallback: first row.
+  return rows.length > 0 ? rows[0].row : minRow;
 }

@@ -6,9 +6,9 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> **v1.0.0** — All 17 phases complete. Zero dependencies, plain ESM.
-> Writer, reader, formula engine, spreadsheet UI, CLI, TypeScript types.
-> 268 tests, openpyxl + Excel COM verified.
+> **v1.0.0** — 18 phases complete. Zero dependencies, plain ESM.
+> Writer, reader (Node + browser), formula engine, spreadsheet UI, CLI, TypeScript types.
+> 301 tests, openpyxl + Excel COM verified.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -404,7 +404,9 @@ ws.addRowPageBreak(26);
 ws.addColPageBreak('D');
 ```
 
-## Reading XLSX files (Phase 12)
+## Reading XLSX files (Phase 12 + 18)
+
+### Node.js
 
 ```js
 import { XlsxReader } from 'webtoxl';
@@ -417,8 +419,39 @@ reader.sheetNames;        // ['Sheet1', 'Sheet2']
 reader.toJSON();          // [{ A1: 'Name', B1: 42 }, ...]
 reader.toObjects();       // [{ Name: 'Alice', Age: 30 }, ...]
 reader.toHTML();          // '<table>...'
-reader.readSheet('Sheet1'); // { rows, merges, maxRow, maxCol }
+
+const sheet = reader.readSheet('Sheet1');
+// { rows, merges, maxRow, maxCol }
+// Each cell has: ref, value, formula, numFmt, kind ('date'|'number'|'percent'|'currency'|…)
+// Date serials are automatically converted to JS Date objects (opt out with { dates: false })
 ```
+
+### Browser (via `<input type="file">`)
+
+```js
+import { XlsxReader } from 'webtoxl';
+
+document.querySelector('#file').addEventListener('change', async (e) => {
+  const bytes = new Uint8Array(await e.target.files[0].arrayBuffer());
+  const reader = await XlsxReader.load(bytes); // async — no Node.js zlib needed
+
+  const objects = reader.toObjects(0, {
+    headerRow: 'auto',    // auto-detect the header row
+    skipEmptyRows: true,
+  });
+  console.table(objects);
+});
+```
+
+### `toObjects()` options
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `headerRow` | `number \| 'auto'` | `1` | Row number to use as header, or `'auto'` to detect it |
+| `range` | `string` | — | Restrict to a range like `'B2:D10'` |
+| `skipEmptyRows` | `boolean` | `false` | Skip rows where every cell is null |
+| `defval` | `any` | `undefined` | Default value for missing cells |
+| `dates` | `boolean` | `true` | Convert date serials to JS Date objects |
 
 ## Export formats (Phase 13)
 

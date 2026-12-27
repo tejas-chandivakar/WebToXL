@@ -1,13 +1,10 @@
-let _deflateRawSync = null;
+import { deflateRawSync } from '#zlib';
 
-try {
-  const zlib = await import('node:zlib');
-  _deflateRawSync = zlib.deflateRawSync;
-} catch {}
+const hasSyncDeflate = typeof deflateRawSync === 'function';
 
 export function deflateSync(data) {
-  if (!_deflateRawSync) return null;
-  const result = _deflateRawSync(data, { level: 6 });
+  if (!hasSyncDeflate) return null;
+  const result = deflateRawSync(data, { level: 6 });
   return new Uint8Array(result.buffer, result.byteOffset, result.byteLength);
 }
 

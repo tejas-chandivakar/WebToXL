@@ -43,3 +43,39 @@ export function isDateOnly(date) {
   return date.getHours() === 0 && date.getMinutes() === 0
     && date.getSeconds() === 0 && date.getMilliseconds() === 0;
 }
+
+/**
+ * Inverse of {@link dateToSerial}. Turns an Excel date serial into a JS Date
+ * in local-wall-clock time. 1904-system serials are supported with
+ * `{ date1904: true }`. Non-finite or out-of-range serials return null.
+ * Excel's fake 1900-02-29 (serial 60) rolls to 1900-03-01 via JS Date
+ * normalization, which keeps the Excel leap-year bug visible but valid.
+ */
+export function serialToDate(serial, { date1904 = false } = {}) {
+  if (typeof serial !== 'number' || !Number.isFinite(serial) || serial < 0) return null;
+  if (date1904) {
+    const ms = EPOCH_1904_01_01 + serial * MS_PER_DAY;
+    const d = new Date(ms);
+    return rebuildAsLocal(d);
+  }
+  // Undo the 1900-leap-year shift applied by dateToSerial.
+  let adjusted = serial;
+  if (serial < 60) adjusted = serial + 1;
+  const ms = EPOCH_1899_12_30 + adjusted * MS_PER_DAY;
+  const d = new Date(ms);
+  return rebuildAsLocal(d);
+}
+
+// dateToSerial reads wall-clock time via UTC getters, so the inverse must
+// interpret the UTC components as local wall-clock when building the Date.
+function rebuildAsLocal(utcDate) {
+  return new Date(
+    utcDate.getUTCFullYear(),
+    utcDate.getUTCMonth(),
+    utcDate.getUTCDate(),
+    utcDate.getUTCHours(),
+    utcDate.getUTCMinutes(),
+    utcDate.getUTCSeconds(),
+    utcDate.getUTCMilliseconds(),
+  );
+}

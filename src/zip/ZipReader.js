@@ -1,14 +1,12 @@
 import { crc32 } from './crc32.js';
+import { inflateRawSync } from '#zlib';
 
-let _inflateRawSync = null;
-try {
-  const zlib = await import('node:zlib');
-  _inflateRawSync = zlib.inflateRawSync;
-} catch {}
+/** True in Node.js (sync inflate available), false in the browser. */
+export const hasSyncInflate = typeof inflateRawSync === 'function';
 
 async function inflateAsync(data) {
-  if (_inflateRawSync) {
-    const r = _inflateRawSync(data);
+  if (hasSyncInflate) {
+    const r = inflateRawSync(data);
     return new Uint8Array(r.buffer, r.byteOffset, r.byteLength);
   }
   if (typeof globalThis.DecompressionStream === 'function') {
@@ -30,12 +28,14 @@ async function inflateAsync(data) {
     for (const c of chunks) { out.set(c, off); off += c.length; }
     return out;
   }
-  throw new Error('No inflate implementation available');
+  throw new Error('No inflate implementation available (needs Node.js zlib or DecompressionStream)');
 }
 
 function inflateSync(data) {
-  if (!_inflateRawSync) throw new Error('Sync inflate requires Node.js zlib');
-  const r = _inflateRawSync(data);
+  if (!hasSyncInflate) {
+    throw new Error('Sync inflate requires Node.js zlib. In the browser, use `await XlsxReader.load(bytes)` instead of `XlsxReader.from(bytes)`.');
+  }
+  const r = inflateRawSync(data);
   return new Uint8Array(r.buffer, r.byteOffset, r.byteLength);
 }
 

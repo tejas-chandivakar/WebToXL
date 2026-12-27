@@ -14,6 +14,12 @@
       "default": "./src/index.js"
     }
   },
+  "imports": {
+    "#zlib": {
+      "node": "./src/zip/zlib-node.js",
+      "default": "./src/zip/zlib-browser.js"
+    }
+  },
   "files": [
     "src",
     "bin",

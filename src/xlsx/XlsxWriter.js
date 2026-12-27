@@ -648,54 +648,148 @@ function rootRelsXml() {
     + '</Relationships>';
 }
 
-function drawingXml(images, drawingRels) {
-  const anchors = images.map((img, idx) => {
-    const rId = drawingRels.rIdFor(idx);
-    if (img.to) {
-      return '<xdr:twoCellAnchor>'
-        + `<xdr:from><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
-        + `<xdr:to><xdr:col>${img.to.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.to.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
-        + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${idx + 2}" name="Image ${idx + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
-        + `<xdr:blipFill><a:blip xmlns:r="${NS_REL}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
-        + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
-        + '<xdr:clientData/></xdr:twoCellAnchor>';
-    }
-    const cx = (img.width ?? 200) * EMU_PER_PX;
-    const cy = (img.height ?? 200) * EMU_PER_PX;
-    return '<xdr:twoCellAnchor editAs="oneCell">'
+const NS_CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+
+function imageAnchorXml(img, rId, id) {
+  if (img.to) {
+    return '<xdr:twoCellAnchor>'
       + `<xdr:from><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
-      + `<xdr:to><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>${cx}</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>${cy}</xdr:rowOff></xdr:to>`
-      + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${idx + 2}" name="Image ${idx + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
+      + `<xdr:to><xdr:col>${img.to.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.to.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
+      + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="Image ${id - 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
       + `<xdr:blipFill><a:blip xmlns:r="${NS_REL}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
       + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
       + '<xdr:clientData/></xdr:twoCellAnchor>';
-  });
+  }
+  const cx = (img.width ?? 200) * EMU_PER_PX;
+  const cy = (img.height ?? 200) * EMU_PER_PX;
+  return '<xdr:twoCellAnchor editAs="oneCell">'
+    + `<xdr:from><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
+    + `<xdr:to><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>${cx}</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>${cy}</xdr:rowOff></xdr:to>`
+    + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="Image ${id - 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
+    + `<xdr:blipFill><a:blip xmlns:r="${NS_REL}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
+    + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+    + '<xdr:clientData/></xdr:twoCellAnchor>';
+}
+
+function chartAnchorXml(chart, rId, id) {
+  return '<xdr:twoCellAnchor>'
+    + `<xdr:from><xdr:col>${chart.from.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${chart.from.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
+    + `<xdr:to><xdr:col>${chart.to.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${chart.to.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
+    + `<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="Chart ${id - 1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>`
+    + '<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+    + `<a:graphic><a:graphicData uri="${NS_CHART}"><c:chart xmlns:c="${NS_CHART}" xmlns:r="${NS_REL}" r:id="${rId}"/></a:graphicData></a:graphic>`
+    + '</xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
+}
+
+function drawingXml(imageAnchors, chartAnchors) {
   return XML_HEADER
     + `<xdr:wsDr xmlns:xdr="${NS_DRW_SS}" xmlns:a="${NS_DRW}">`
-    + anchors.join('')
+    + imageAnchors.join('')
+    + chartAnchors.join('')
     + '</xdr:wsDr>';
 }
 
-class DrawingRelsCorrected {
-  #items = [];
-  constructor(sheetImages) {
-    for (let j = 0; j < sheetImages.length; j++) {
-      const gi = sheetImages[j]._globalIndex;
-      const ext = sheetImages[j].extension;
-      this.#items.push({ rId: `rId${j + 1}`, target: `../media/image${gi + 1}.${ext}` });
-    }
+function chartTitleXml(title) {
+  if (!title) return '<c:autoTitleDeleted val="1"/>';
+  return '<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>'
+    + `<a:p><a:r><a:t>${escapeXml(title)}</a:t></a:r></a:p>`
+    + '</c:rich></c:tx><c:overlay val="0"/></c:title>';
+}
+
+function seriesXml(ser, idx, chartType) {
+  const parts = [`<c:idx val="${idx}"/><c:order val="${idx}"/>`];
+  if (ser.name) {
+    if (ser.name.includes('!')) parts.push(`<c:tx><c:strRef><c:f>${escapeXml(ser.name)}</c:f></c:strRef></c:tx>`);
+    else parts.push(`<c:tx><c:v>${escapeXml(ser.name)}</c:v></c:tx>`);
   }
-  rIdFor(localIndex) { return this.#items[localIndex]?.rId; }
+  if (chartType === 'scatter') {
+    if (ser.categories) parts.push(`<c:xVal><c:numRef><c:f>${escapeXml(ser.categories)}</c:f></c:numRef></c:xVal>`);
+    if (ser.values) parts.push(`<c:yVal><c:numRef><c:f>${escapeXml(ser.values)}</c:f></c:numRef></c:yVal>`);
+  } else {
+    if (ser.categories) parts.push(`<c:cat><c:strRef><c:f>${escapeXml(ser.categories)}</c:f></c:strRef></c:cat>`);
+    if (ser.values) parts.push(`<c:val><c:numRef><c:f>${escapeXml(ser.values)}</c:f></c:numRef></c:val>`);
+  }
+  return `<c:ser>${parts.join('')}</c:ser>`;
+}
+
+function chartBodyXml(chart) {
+  const type = chart.type;
+  const series = chart.series.map((s, i) => seriesXml(s, i, type)).join('');
+  const catAxId = 1, valAxId = 2;
+
+  if (type === 'pie' || type === 'doughnut') {
+    const tag = type === 'pie' ? 'c:pieChart' : 'c:doughnutChart';
+    return `<${tag}><c:varyColors val="1"/>${series}</${tag}>`;
+  }
+
+  const axIds = `<c:axId val="${catAxId}"/><c:axId val="${valAxId}"/>`;
+  const catAx = `<c:catAx><c:axId val="${catAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="${valAxId}"/></c:catAx>`;
+  const valAx = `<c:valAx><c:axId val="${valAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="${catAxId}"/></c:valAx>`;
+
+  if (type === 'scatter') {
+    const scatAx = `<c:valAx><c:axId val="${catAxId}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="${valAxId}"/></c:valAx>`;
+    return `<c:scatterChart><c:scatterStyle val="lineMarker"/>${series}<c:axId val="${catAxId}"/><c:axId val="${valAxId}"/></c:scatterChart>${scatAx}${valAx}`;
+  }
+
+  if (type === 'bar' || type === 'column') {
+    const dir = type === 'bar' ? 'bar' : 'col';
+    const grouping = chart.grouping ?? 'clustered';
+    return `<c:barChart><c:barDir val="${dir}"/><c:grouping val="${grouping}"/>${series}${axIds}</c:barChart>${catAx}${valAx}`;
+  }
+
+  if (type === 'line') {
+    const grouping = chart.grouping ?? 'standard';
+    return `<c:lineChart><c:grouping val="${grouping}"/>${series}${axIds}</c:lineChart>${catAx}${valAx}`;
+  }
+
+  if (type === 'area') {
+    const grouping = chart.grouping ?? 'standard';
+    return `<c:areaChart><c:grouping val="${grouping}"/>${series}${axIds}</c:areaChart>${catAx}${valAx}`;
+  }
+
+  // fallback: bar
+  return `<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${series}${axIds}</c:barChart>${catAx}${valAx}`;
+}
+
+function chartXml(chart) {
+  const legendPos = chart.legend && chart.legend !== 'none'
+    ? `<c:legend><c:legendPos val="${chart.legend === 'top' ? 't' : chart.legend === 'left' ? 'l' : chart.legend === 'right' ? 'r' : 'b'}"/></c:legend>`
+    : '';
+  return XML_HEADER
+    + `<c:chartSpace xmlns:c="${NS_CHART}" xmlns:a="${NS_DRW}" xmlns:r="${NS_REL}">`
+    + '<c:chart>'
+    + chartTitleXml(chart.title)
+    + '<c:plotArea><c:layout/>'
+    + chartBodyXml(chart)
+    + '</c:plotArea>'
+    + legendPos
+    + '<c:plotVisOnly val="1"/>'
+    + '</c:chart>'
+    + '</c:chartSpace>';
+}
+
+class DrawingRelBuilder {
+  #items = [];
+  addImage(globalIndex, ext) {
+    const rId = `rId${this.#items.length + 1}`;
+    this.#items.push({ rId, target: `../media/image${globalIndex + 1}.${ext}` , type: 'image' });
+    return rId;
+  }
+  addChart(globalChartIndex) {
+    const rId = `rId${this.#items.length + 1}`;
+    this.#items.push({ rId, target: `../charts/chart${globalChartIndex + 1}.xml`, type: 'chart' });
+    return rId;
+  }
   toXml() {
-    const rels = this.#items.map(({ rId, target }) =>
-      `<Relationship Id="${rId}" Type="${REL_TYPE}/image" Target="${target}"/>`
-    ).join('');
-    return XML_HEADER
-      + `<Relationships xmlns="${NS_PKG_REL}">${rels}</Relationships>`;
+    const rels = this.#items.map(({ rId, target, type }) => {
+      const relType = type === 'chart' ? `${REL_TYPE}/chart` : `${REL_TYPE}/image`;
+      return `<Relationship Id="${rId}" Type="${relType}" Target="${target}"/>`;
+    }).join('');
+    return XML_HEADER + `<Relationships xmlns="${NS_PKG_REL}">${rels}</Relationships>`;
   }
 }
 
-function contentTypesXml(sheetCount, commentSheetIndexes, tableIds, drawingSheetIndexes, imageExtensions) {
+function contentTypesXml(sheetCount, commentSheetIndexes, tableIds, drawingSheetIndexes, imageExtensions, chartCount) {
   const sheets = [];
   for (let i = 1; i <= sheetCount; i++) {
     sheets.push(`<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${CT}.spreadsheetml.worksheet+xml"/>`);
@@ -727,6 +821,7 @@ function contentTypesXml(sheetCount, commentSheetIndexes, tableIds, drawingSheet
     + commentParts
     + tableParts
     + drawingParts
+    + Array.from({ length: chartCount ?? 0 }, (_, i) => `<Override PartName="/xl/charts/chart${i + 1}.xml" ContentType="${CT}.drawingml.chart+xml"/>`).join('')
     + `<Override PartName="/xl/styles.xml" ContentType="${CT}.spreadsheetml.styles+xml"/>`
     + `<Override PartName="/xl/sharedStrings.xml" ContentType="${CT}.spreadsheetml.sharedStrings+xml"/>`
     + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
@@ -788,8 +883,9 @@ export function writeXlsx(workbook) {
   const drawingSheetIndexes = [];
   const drawingParts = new Map();
   const drawingRelParts = new Map();
-  const allImages = []; // { buffer, extension, globalIndex }
+  const allImages = [];
   const imageExtensions = [];
+  const allCharts = [];
 
   const sheetParts = sheets.map((sheet, i) => {
     const rels = sheetRelsList[i];
@@ -806,31 +902,38 @@ export function writeXlsx(workbook) {
         rels.add('comments', `../comments${i + 1}.xml`);
       }
     }
-    // Tables have workbook-scope ids but per-sheet rels.
     for (const t of sheet._tables) {
       t._globalId = allTables.length + 1;
       allTables.push(t);
     }
-    // Images / drawings
-    if (sheet._images.length) {
+    const hasImages = sheet._images.length > 0;
+    const hasCharts = sheet._charts.length > 0;
+    if (hasImages || hasCharts) {
       drawingSheetIndexes.push(i);
-      const sheetImages = sheet._images.map((img) => {
+      const dRels = new DrawingRelBuilder();
+      let nextId = 2;
+      const imgAnchors = sheet._images.map((img) => {
         const gi = allImages.length;
         allImages.push({ buffer: img.buffer, extension: img.extension, globalIndex: gi });
         imageExtensions.push(img.extension);
-        return { ...img, _globalIndex: gi };
+        const rId = dRels.addImage(gi, img.extension);
+        return imageAnchorXml(img, rId, nextId++);
       });
-      // DrawingRels maps per-drawing image index → global media path
-      const dRelsCorrected = new DrawingRelsCorrected(sheetImages);
-      drawingParts.set(i, drawingXml(sheetImages, dRelsCorrected));
-      drawingRelParts.set(i, dRelsCorrected.toXml());
+      const chartAnchors = sheet._charts.map((chart) => {
+        const ci = allCharts.length;
+        allCharts.push(chart);
+        const rId = dRels.addChart(ci);
+        return chartAnchorXml(chart, rId, nextId++);
+      });
+      drawingParts.set(i, drawingXml(imgAnchors, chartAnchors));
+      drawingRelParts.set(i, dRels.toXml());
       drawRId = rels.add('drawing', `../drawings/drawing${i + 1}.xml`);
     }
     return worksheetXml(sheet, ctx, i === 0, rels, legacyRId, drawRId);
   });
 
   const zip = new ZipWriter();
-  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes, allTables.map((t) => t._globalId), drawingSheetIndexes, imageExtensions));
+  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes, allTables.map((t) => t._globalId), drawingSheetIndexes, imageExtensions, allCharts.length));
   zip.add('_rels/.rels', rootRelsXml());
   zip.add('docProps/core.xml', corePropsXml(workbook.properties, now));
   zip.add('docProps/app.xml', appPropsXml(workbook.properties, sheets));
@@ -849,6 +952,7 @@ export function writeXlsx(workbook) {
     zip.add(`xl/drawings/_rels/drawing${i + 1}.xml.rels`, drawingRelParts.get(i));
   }
   for (const img of allImages) zip.add(`xl/media/image${img.globalIndex + 1}.${img.extension}`, img.buffer);
+  for (let ci = 0; ci < allCharts.length; ci++) zip.add(`xl/charts/chart${ci + 1}.xml`, chartXml(allCharts[ci]));
   zip.add('xl/sharedStrings.xml', ctx.strings.toXml());
   return zip.toUint8Array(now);
 }

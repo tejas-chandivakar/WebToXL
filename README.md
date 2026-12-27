@@ -6,11 +6,11 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 8 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 9 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
-> conditional formatting, image embedding).
-> Charts are next.
+> conditional formatting, images, charts).
+> Protection and print setup are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -356,3 +356,21 @@ ws.addImage(jpegBuffer, {
 ```
 
 Supports PNG, JPEG and GIF. Type is auto-detected from magic bytes or set with `type`.
+
+## Charts (Phase 9)
+
+```js
+ws.addChart({
+  type: 'column',       // bar, column, line, pie, doughnut, area, scatter
+  title: 'Sales Report',
+  from: { row: 1, col: 5 },
+  to: { row: 15, col: 12 },
+  series: [
+    { name: 'Sheet1!$B$1', categories: 'Sheet1!$A$2:$A$7', values: 'Sheet1!$B$2:$B$7' },
+    { name: 'Sheet1!$C$1', categories: 'Sheet1!$A$2:$A$7', values: 'Sheet1!$C$2:$C$7' },
+  ],
+  legend: 'bottom',     // top, bottom, left, right, none
+});
+```
+
+**Chart types:** `bar` · `column` · `line` · `pie` · `doughnut` · `area` · `scatter`.

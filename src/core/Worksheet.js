@@ -61,6 +61,8 @@ export class Worksheet {
   #cfRules = [];
   /** @type {Array<{buffer:Uint8Array,extension:string,from:{row:number,col:number},to?:{row:number,col:number},width?:number,height?:number}>} */
   #images = [];
+  /** @type {Array} charts */
+  #charts = [];
   /** @type {Array<{min:number,max:number,level:number,collapsed?:boolean,hidden?:boolean}>} */
   #colOutline = [];
   /** @type {Map<number, {level:number,collapsed?:boolean}>} */
@@ -227,6 +229,26 @@ export class Worksheet {
     if (options.to) img.to = options.to;
     else { img.width = options.width ?? 200; img.height = options.height ?? 200; }
     this.#images.push(img);
+    return this;
+  }
+
+  /**
+   * Adds a chart to the worksheet.
+   *   addChart({ type:'bar', title:'Sales', from:{row:1,col:5}, to:{row:15,col:12},
+   *     series:[{ name:'Sheet1!$B$1', categories:'Sheet1!$A$2:$A$5', values:'Sheet1!$B$2:$B$5' }] })
+   */
+  addChart(spec = {}) {
+    const chart = {
+      type: spec.type ?? 'bar',
+      title: spec.title ?? null,
+      from: spec.from ?? { row: 1, col: 1 },
+      to: spec.to ?? { row: 15, col: 8 },
+      series: spec.series ?? [],
+      legend: spec.legend ?? 'bottom',
+      style: spec.style ?? null,
+      grouping: spec.grouping ?? null,
+    };
+    this.#charts.push(chart);
     return this;
   }
 
@@ -513,6 +535,7 @@ export class Worksheet {
   get _validations() { return this.#validations; }
   get _cfRules() { return this.#cfRules; }
   get _images() { return this.#images; }
+  get _charts() { return this.#charts; }
   get _colOutline() { return this.#colOutline; }
   _rowOutlineFor(row) { return this.#rowOutline.get(row) ?? null; }
   get _rowOutlineCount() { return this.#rowOutline.size; }

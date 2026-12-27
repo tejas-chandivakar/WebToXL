@@ -113,12 +113,15 @@ The foundation every later phase builds on.
 - [x] Multiple images per sheet, images across multiple sheets
 - [ ] *(deferred)* SVG / WebP → PNG conversion, absolute anchors, shapes, text boxes, background image, watermark, canvas/SVG capture, QR code / barcode
 
-## Phase 9: Charts
-- [ ] Column, bar, line, pie, doughnut, area, scatter, bubble, radar
-- [ ] Combo charts, secondary axis, trendlines
-- [ ] Titles, legends, axes, data labels, series styles
-- [ ] Chart sheets, sparklines
-- [ ] Chart.js / ECharts / ApexCharts config → native chart
+## Phase 9: Charts ✅
+- [x] Column, bar, line, pie, doughnut, area, scatter charts
+- [x] Chart title, legend (top/bottom/left/right/none)
+- [x] Category + value axes (catAx, valAx) with orientation
+- [x] Series with cell-ref or string names, categories, values
+- [x] Drawing graphicFrame anchoring, chart relationships, content types
+- [x] Multiple charts per sheet, charts across sheets
+- [x] Grouping modes (clustered, stacked, standard)
+- [ ] *(deferred)* Bubble, radar, combo charts, secondary axis, trendlines, data labels, series styles, chart sheets, sparklines, Chart.js/ECharts config
 
 ## Phase 10: Protection and print setup
 - [ ] Sheet / workbook protection, locked cells, hidden formulas, allow-edit ranges

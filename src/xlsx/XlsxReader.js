@@ -1,4 +1,6 @@
 import { ZipReader, hasSyncInflate } from '../zip/ZipReader.js';
+import { parseStyles, classifyFormat } from './readStyles.js';
+import { serialToDate } from '../utils/date.js';
 
 function parseXml(text) {
   const tags = [];
@@ -191,6 +193,8 @@ export class XlsxReader {
   #sharedStrings;
   #workbook;
   #wbRels;
+  #styles;     // { numFmtById: Map<number,string>, cellXfs: Array<{numFmtId}> }
+  #date1904;   // boolean
   #cache = new Map(); // path -> pre-fetched text (populated by load())
 
   constructor(zip) {
@@ -258,18 +262,30 @@ export class XlsxReader {
     if (this.#workbook) return;
     const wbXml = this.#text('xl/workbook.xml');
     this.#workbook = parseWorkbook(wbXml);
+    this.#date1904 = /date1904\s*=\s*["'](?:1|true)["']/i.test(wbXml);
     const relsXml = this.#text('xl/_rels/workbook.xml.rels');
     this.#wbRels = parseRels(relsXml);
     const ssPath = 'xl/sharedStrings.xml';
     this.#sharedStrings = this.#zip.has(ssPath) ? parseSharedStrings(this.#text(ssPath)) : [];
+    const stylesPath = 'xl/styles.xml';
+    this.#styles = this.#zip.has(stylesPath)
+      ? parseStyles(this.#text(stylesPath))
+      : parseStyles(null);
   }
+
+  /** Whether the workbook uses the 1904 date system (old Mac files). */
+  get date1904() { this.#init(); return this.#date1904; }
 
   get sheetNames() {
     this.#init();
     return this.#workbook.sheets.map(s => s.name);
   }
 
-  readSheet(nameOrIndex = 0) {
+  /**
+   * @param {string|number} nameOrIndex
+   * @param {{ dates?: boolean }} [options]
+   */
+  readSheet(nameOrIndex = 0, options = {}) {
     this.#init();
     const sheet = typeof nameOrIndex === 'number'
       ? this.#workbook.sheets[nameOrIndex]
@@ -279,7 +295,33 @@ export class XlsxReader {
     if (!rel) throw new Error(`No relationship found for sheet ${sheet.name}`);
     const target = rel.target.startsWith('/') ? rel.target.slice(1) : `xl/${rel.target}`;
     const sheetXml = this.#text(target);
-    return parseSheet(sheetXml, this.#sharedStrings);
+    const parsed = parseSheet(sheetXml, this.#sharedStrings);
+
+    // Enrich cells with numFmt and kind, optionally converting date serials.
+    const dates = options.dates !== false; // default true
+    for (const row of parsed.rows) {
+      for (const cell of row.cells) {
+        const xf = cell.style != null ? this.#styles.cellXfs[cell.style] : null;
+        const numFmtId = xf?.numFmtId ?? 0;
+        const code = this.#styles.numFmtById.get(numFmtId) ?? 'General';
+        cell.numFmt = code;
+
+        if (cell.type === 'e') {
+          cell.kind = 'error';
+        } else if (cell.type === 'b') {
+          cell.kind = 'boolean';
+        } else if (cell.type === 's' || cell.type === 'str' || cell.type === 'inlineStr') {
+          cell.kind = 'text';
+        } else {
+          cell.kind = classifyFormat(code, numFmtId);
+          if (dates && cell.kind === 'date' && typeof cell.value === 'number') {
+            cell.value = serialToDate(cell.value, { date1904: this.#date1904 });
+          }
+        }
+      }
+    }
+
+    return parsed;
   }
 
   toJSON(nameOrIndex = 0) {

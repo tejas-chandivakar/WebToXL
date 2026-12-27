@@ -18,7 +18,7 @@ export {
   MAX_ROWS,
   MAX_COLS,
 } from './utils/cellRef.js';
-export { dateToSerial } from './utils/date.js';
+export { dateToSerial, serialToDate } from './utils/date.js';
 export { numberFormat, PRESETS as formatPresets, BUILTIN_FORMATS } from './format/numFmt.js';
 export { detectType, DEFAULT_PARSE_OPTIONS } from './format/detect.js';
 export { toArgb, toRgb, isDark } from './format/color.js';

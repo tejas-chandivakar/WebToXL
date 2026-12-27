@@ -183,6 +183,12 @@ export class Workbook {
     return new Blob([this.toUint8Array()], { type: XLSX_MIME });
   }
 
+  /** Async Blob that compresses through CompressionStream in browsers. */
+  async toBlobAsync() {
+    if (typeof Blob === 'undefined') throw new Error('Blob is not available in this environment');
+    return new Blob([await this.toUint8ArrayAsync()], { type: XLSX_MIME });
+  }
+
   /** Browser only: saves the file through a download link. */
   download(fileName = 'workbook.xlsx') {
     if (typeof document === 'undefined' || typeof URL === 'undefined') {
@@ -190,6 +196,27 @@ export class Workbook {
     }
     const name = /\.xlsx$/i.test(fileName) ? fileName : `${fileName}.xlsx`;
     const url = URL.createObjectURL(this.toBlob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /**
+   * Browser only: saves the file through a download link. Uses the async
+   * compression path, so without node:zlib the file is still deflated via
+   * CompressionStream instead of stored uncompressed.
+   */
+  async downloadAsync(fileName = 'workbook.xlsx') {
+    if (typeof document === 'undefined' || typeof URL === 'undefined') {
+      throw new Error('downloadAsync() needs a browser');
+    }
+    const name = /\.xlsx$/i.test(fileName) ? fileName : `${fileName}.xlsx`;
+    const url = URL.createObjectURL(await this.toBlobAsync());
     const link = document.createElement('a');
     link.href = url;
     link.download = name;

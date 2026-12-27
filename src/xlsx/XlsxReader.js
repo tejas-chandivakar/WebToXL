@@ -1,4 +1,4 @@
-import { ZipReader } from '../zip/ZipReader.js';
+import { ZipReader, hasSyncInflate } from '../zip/ZipReader.js';
 
 function parseXml(text) {
   const tags = [];
@@ -191,24 +191,77 @@ export class XlsxReader {
   #sharedStrings;
   #workbook;
   #wbRels;
+  #cache = new Map(); // path -> pre-fetched text (populated by load())
 
   constructor(zip) {
     this.#zip = zip;
   }
 
+  /**
+   * Node.js: build a reader synchronously (needs node:zlib).
+   * Throws in the browser with a message pointing at load().
+   */
   static from(bytes) {
+    if (!hasSyncInflate) {
+      throw new Error(
+        'XlsxReader.from() needs Node.js zlib. In the browser, use `await XlsxReader.load(bytes)` instead.',
+      );
+    }
+    return new XlsxReader(new ZipReader(bytes));
+  }
+
+  /**
+   * Universal entry point. Reads every XML part through the async path
+   * (DecompressionStream in the browser, node:zlib in Node), caches the
+   * strings, and resolves to a reader on which all existing sync methods
+   * (sheetNames, readSheet, toJSON, toObjects, toHTML) work.
+   */
+  static async load(bytes) {
     const zip = new ZipReader(bytes);
-    return new XlsxReader(zip);
+    const reader = new XlsxReader(zip);
+    await reader.#preload();
+    return reader;
+  }
+
+  async #preload() {
+    const need = ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels'];
+    for (const path of need) {
+      if (this.#zip.has(path)) this.#cache.set(path, await this.#zip.readText(path));
+    }
+    for (const optional of ['xl/sharedStrings.xml', 'xl/styles.xml']) {
+      if (this.#zip.has(optional)) this.#cache.set(optional, await this.#zip.readText(optional));
+    }
+    // Parse workbook now to discover sheet paths, then pre-read every sheet.
+    const wbXml = this.#cache.get('xl/workbook.xml');
+    if (wbXml) {
+      const wb = parseWorkbook(wbXml);
+      const relsXml = this.#cache.get('xl/_rels/workbook.xml.rels');
+      const rels = relsXml ? parseRels(relsXml) : new Map();
+      for (const sheet of wb.sheets) {
+        const rel = rels.get(sheet.rId);
+        if (!rel) continue;
+        const target = rel.target.startsWith('/') ? rel.target.slice(1) : `xl/${rel.target}`;
+        if (this.#zip.has(target) && !this.#cache.has(target)) {
+          this.#cache.set(target, await this.#zip.readText(target));
+        }
+      }
+    }
+  }
+
+  /** Internal: prefer the cached (async-fetched) string over sync re-read. */
+  #text(path) {
+    if (this.#cache.has(path)) return this.#cache.get(path);
+    return this.#zip.readTextSync(path);
   }
 
   #init() {
     if (this.#workbook) return;
-    const wbXml = this.#zip.readTextSync('xl/workbook.xml');
+    const wbXml = this.#text('xl/workbook.xml');
     this.#workbook = parseWorkbook(wbXml);
-    const relsXml = this.#zip.readTextSync('xl/_rels/workbook.xml.rels');
+    const relsXml = this.#text('xl/_rels/workbook.xml.rels');
     this.#wbRels = parseRels(relsXml);
     const ssPath = 'xl/sharedStrings.xml';
-    this.#sharedStrings = this.#zip.has(ssPath) ? parseSharedStrings(this.#zip.readTextSync(ssPath)) : [];
+    this.#sharedStrings = this.#zip.has(ssPath) ? parseSharedStrings(this.#text(ssPath)) : [];
   }
 
   get sheetNames() {
@@ -225,7 +278,7 @@ export class XlsxReader {
     const rel = this.#wbRels.get(sheet.rId);
     if (!rel) throw new Error(`No relationship found for sheet ${sheet.name}`);
     const target = rel.target.startsWith('/') ? rel.target.slice(1) : `xl/${rel.target}`;
-    const sheetXml = this.#zip.readTextSync(target);
+    const sheetXml = this.#text(target);
     return parseSheet(sheetXml, this.#sharedStrings);
   }
 

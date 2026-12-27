@@ -16,6 +16,7 @@
   },
   "imports": {
     "#zlib": {
+      "browser": "./src/zip/zlib-browser.js",
       "node": "./src/zip/zlib-node.js",
       "default": "./src/zip/zlib-browser.js"
     }

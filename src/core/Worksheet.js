@@ -50,6 +50,8 @@ export class Worksheet {
   #tables = [];
   /** @type {Array<{sqref:string,type:string,operator?:string,formula1?:string,formula2?:string,allowBlank?:boolean,showDropDown?:boolean,showInputMessage?:boolean,promptTitle?:string,prompt?:string,showErrorMessage?:boolean,errorTitle?:string,error?:string,errorStyle?:string}>} */
   #validations = [];
+  /** @type {Array} conditional formatting rules */
+  #cfRules = [];
   /** @type {Array<{min:number,max:number,level:number,collapsed?:boolean,hidden?:boolean}>} */
   #colOutline = [];
   /** @type {Map<number, {level:number,collapsed?:boolean}>} */
@@ -185,6 +187,20 @@ export class Worksheet {
       rule.formula1 = `"${spec.values.map((v) => String(v).replace(/"/g, '""')).join(',')}"`;
     }
     this.#validations.push(rule);
+    return this;
+  }
+
+  /**
+   * Adds a conditional formatting rule.
+   *   addConditionalFormat('A1:A100', { type:'cellIs', operator:'greaterThan', formula:'50', style:{font:{bold:true,color:'FF9C0006'},fill:'FFC6EFCE'} })
+   *   addConditionalFormat('B1:B100', { type:'colorScale', min:{color:'FFF8696B'}, max:{color:'FF63BE7B'} })
+   *   addConditionalFormat('C1:C100', { type:'dataBar', color:'FF638EC6' })
+   *   addConditionalFormat('D1:D100', { type:'iconSet', iconSet:'3TrafficLights1' })
+   *   addConditionalFormat('E1:E100', { type:'top10', rank:10, style:{fill:'FFFFFF00'} })
+   *   addConditionalFormat('F1:F100', { type:'duplicateValues', style:{fill:'FFFFC7CE'} })
+   */
+  addConditionalFormat(sqref, spec = {}) {
+    this.#cfRules.push({ sqref: String(sqref), ...spec });
     return this;
   }
 
@@ -469,6 +485,7 @@ export class Worksheet {
   get _autoFilter() { return this.#autoFilter; }
   get _tables() { return this.#tables; }
   get _validations() { return this.#validations; }
+  get _cfRules() { return this.#cfRules; }
   get _colOutline() { return this.#colOutline; }
   _rowOutlineFor(row) { return this.#rowOutline.get(row) ?? null; }
   get _rowOutlineCount() { return this.#rowOutline.size; }

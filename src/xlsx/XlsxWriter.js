@@ -295,6 +295,117 @@ function dataValidationsXml(sheet) {
   return `<dataValidations count="${items.length}">${items.join('')}</dataValidations>`;
 }
 
+function cfvoXml(cfvo) {
+  if (!cfvo) return '';
+  const type = cfvo.type ?? 'num';
+  const val = cfvo.val !== undefined ? ` val="${cfvo.val}"` : '';
+  return `<cfvo type="${type}"${val}/>`;
+}
+
+function conditionalFormattingXml(sheet, ctx) {
+  const rules = sheet._cfRules;
+  if (!rules.length) return '';
+  const groups = new Map();
+  for (const r of rules) {
+    const list = groups.get(r.sqref) ?? [];
+    list.push(r);
+    groups.set(r.sqref, list);
+  }
+  const parts = [];
+  let priority = 1;
+  for (const [sqref, ruleList] of groups) {
+    const cfRules = ruleList.map((r) => {
+      const p = priority++;
+      const type = r.type;
+      if (type === 'colorScale') {
+        const minCfvo = cfvoXml(r.min ?? { type: 'min' });
+        const midCfvo = r.mid ? cfvoXml(r.mid) : '';
+        const maxCfvo = cfvoXml(r.max ?? { type: 'max' });
+        const minColor = `<color rgb="${r.min?.color ?? 'FFF8696B'}"/>`;
+        const midColor = r.mid ? `<color rgb="${r.mid.color}"/>` : '';
+        const maxColor = `<color rgb="${r.max?.color ?? 'FF63BE7B'}"/>`;
+        return `<cfRule type="colorScale" priority="${p}"><colorScale>${minCfvo}${midCfvo}${maxCfvo}${minColor}${midColor}${maxColor}</colorScale></cfRule>`;
+      }
+      if (type === 'dataBar') {
+        const minV = cfvoXml(r.min ?? { type: 'min' });
+        const maxV = cfvoXml(r.max ?? { type: 'max' });
+        const color = r.color ?? 'FF638EC6';
+        return `<cfRule type="dataBar" priority="${p}"><dataBar>${minV}${maxV}<color rgb="${color}"/></dataBar></cfRule>`;
+      }
+      if (type === 'iconSet') {
+        const name = r.iconSet ?? '3TrafficLights1';
+        const thresholds = r.thresholds ?? [
+          { type: 'percent', val: 0 },
+          { type: 'percent', val: 33 },
+          { type: 'percent', val: 67 },
+        ];
+        const cfvos = thresholds.map((t) => cfvoXml(t)).join('');
+        const reverse = r.reverse ? ' reverse="1"' : '';
+        const showValue = r.showValue === false ? ' showValue="0"' : '';
+        return `<cfRule type="iconSet" priority="${p}"><iconSet iconSet="${name}"${reverse}${showValue}>${cfvos}</iconSet></cfRule>`;
+      }
+      if (type === 'top10') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        const rank = r.rank ?? 10;
+        const percent = r.percent ? ' percent="1"' : '';
+        const bottom = r.bottom ? ' bottom="1"' : '';
+        return `<cfRule type="top10" priority="${p}"${dxfAttr} rank="${rank}"${percent}${bottom}/>`;
+      }
+      if (type === 'aboveAverage') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        const below = r.aboveAverage === false ? ' aboveAverage="0"' : '';
+        const eq = r.equalAverage ? ' equalAverage="1"' : '';
+        const stdDev = r.stdDev ? ` stdDev="${r.stdDev}"` : '';
+        return `<cfRule type="aboveAverage" priority="${p}"${dxfAttr}${below}${eq}${stdDev}/>`;
+      }
+      if (type === 'duplicateValues' || type === 'uniqueValues') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        return `<cfRule type="${type}" priority="${p}"${dxfAttr}/>`;
+      }
+      if (type === 'containsText' || type === 'notContainsText' || type === 'beginsWith' || type === 'endsWith') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        const text = escapeXml(r.text ?? '');
+        const operatorMap = { containsText: 'containsText', notContainsText: 'notContains', beginsWith: 'beginsWith', endsWith: 'endsWith' };
+        const op = operatorMap[type];
+        const ref = sqref.split(':')[0] ?? 'A1';
+        const formulaMap = { containsText: `NOT(ISERROR(SEARCH("${text}",${ref})))`, notContainsText: `ISERROR(SEARCH("${text}",${ref}))`, beginsWith: `LEFT(${ref},${text.length})="${text}"`, endsWith: `RIGHT(${ref},${text.length})="${text}"` };
+        return `<cfRule type="${type}" priority="${p}"${dxfAttr} operator="${op}" text="${text}"><formula>${escapeXml(formulaMap[type])}</formula></cfRule>`;
+      }
+      if (type === 'containsBlanks' || type === 'notContainsBlanks' || type === 'containsErrors' || type === 'notContainsErrors') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        const ref = sqref.split(':')[0] ?? 'A1';
+        const formulaMap = { containsBlanks: `LEN(TRIM(${ref}))=0`, notContainsBlanks: `LEN(TRIM(${ref}))>0`, containsErrors: `ISERROR(${ref})`, notContainsErrors: `NOT(ISERROR(${ref}))` };
+        return `<cfRule type="${type}" priority="${p}"${dxfAttr}><formula>${escapeXml(formulaMap[type])}</formula></cfRule>`;
+      }
+      if (type === 'timePeriod') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        const period = r.timePeriod ?? 'today';
+        return `<cfRule type="timePeriod" priority="${p}"${dxfAttr} timePeriod="${period}"/>`;
+      }
+      if (type === 'expression') {
+        const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+        const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+        return `<cfRule type="expression" priority="${p}"${dxfAttr}><formula>${escapeXml(r.formula ?? '')}</formula></cfRule>`;
+      }
+      // cellIs (default)
+      const dxfId = r.style ? ctx.styles.dxfId(r.style) : undefined;
+      const dxfAttr = dxfId !== undefined ? ` dxfId="${dxfId}"` : '';
+      const op = r.operator ?? 'greaterThan';
+      const f1 = r.formula !== undefined ? `<formula>${escapeXml(String(r.formula))}</formula>` : '';
+      const f2 = r.formula2 !== undefined ? `<formula>${escapeXml(String(r.formula2))}</formula>` : '';
+      return `<cfRule type="cellIs" priority="${p}"${dxfAttr} operator="${op}">${f1}${f2}</cfRule>`;
+    });
+    parts.push(`<conditionalFormatting sqref="${sqref}">${cfRules.join('')}</conditionalFormatting>`);
+  }
+  return parts.join('');
+}
+
 function tablePartsXml(tables, sheetRels) {
   if (!tables.length) return '';
   const refs = tables.map((t, i) => {
@@ -380,6 +491,7 @@ function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
     + (rows.length ? `<sheetData>${rows.join('')}</sheetData>` : '<sheetData/>')
     + autoFilterXml(sheet)
     + mergeCellsXml(sheet._mergeRefs)
+    + conditionalFormattingXml(sheet, ctx)
     + dataValidationsXml(sheet)
     + hyperlinks
     + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'

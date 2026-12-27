@@ -6,10 +6,11 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 6 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 7 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
-> freeze/split panes, tables, validation, grouping, hidden sheets).
-> Conditional formatting, images and charts are next.
+> freeze/split panes, tables, validation, grouping, hidden sheets,
+> conditional formatting with color scales, data bars, icon sets).
+> Images and charts are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -275,3 +276,54 @@ backup.hide();
 
 ### Worksheet helpers
 `freeze(rows, cols)` · `split(x, y)` · `view(flags)` · `tabColor(css)` · `hide()` · `autoFilter(range)` · `addTable(range, opts)` · `addValidation(sqref, spec)` · `groupColumns(min, max, opts)` · `groupRows(min, max, opts)`.
+
+## Conditional formatting (Phase 7)
+
+```js
+// Cell value rules — highlight scores > 80 green, < 50 red
+ws.addConditionalFormat('B2:B100', {
+  type: 'cellIs', operator: 'greaterThan', formula: '80',
+  style: { font: { bold: true, color: 'FF006100' }, fill: 'FFC6EFCE' },
+});
+
+// 2-color gradient (red → green)
+ws.addConditionalFormat('C2:C100', {
+  type: 'colorScale',
+  min: { type: 'min', color: 'FFF8696B' },
+  max: { type: 'max', color: 'FF63BE7B' },
+});
+
+// Data bars
+ws.addConditionalFormat('D2:D100', { type: 'dataBar', color: 'FF638EC6' });
+
+// Icon sets (3 traffic lights)
+ws.addConditionalFormat('E2:E100', {
+  type: 'iconSet', iconSet: '3TrafficLights1',
+});
+
+// Top N / bottom N
+ws.addConditionalFormat('B2:B100', {
+  type: 'top10', rank: 5, style: { fill: 'FFFFFF00' },
+});
+
+// Duplicates
+ws.addConditionalFormat('A2:A100', {
+  type: 'duplicateValues', style: { fill: 'FFFFC7CE' },
+});
+
+// Text contains
+ws.addConditionalFormat('F2:F100', {
+  type: 'containsText', text: 'Fail',
+  style: { font: { color: 'FF9C0006' }, fill: 'FFFFC7CE' },
+});
+
+// Formula-based rule
+ws.addConditionalFormat('A2:F100', {
+  type: 'expression', formula: '$B2>90',
+  style: { font: { bold: true } },
+});
+```
+
+**Rule types:** `cellIs` · `colorScale` · `dataBar` · `iconSet` · `top10` · `aboveAverage` · `duplicateValues` · `uniqueValues` · `containsText` · `notContainsText` · `beginsWith` · `endsWith` · `containsBlanks` · `notContainsBlanks` · `containsErrors` · `notContainsErrors` · `timePeriod` · `expression`.
+
+**Style** accepts `{ font, fill, border, numFmt }` as differential formatting (dxf).

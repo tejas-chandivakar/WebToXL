@@ -24,6 +24,7 @@ export class StyleRegistry {
   #xfs = [{ numFmtId: 0, fontId: 0, fillId: 0, borderId: 0 }];
   #xfIndex = new Map([[this.#xfKey(0, 0, 0, 0, null), 0]]);
   #namedStyles = []; // [{ name, xfId }]
+  #dxfs = []; #dxfIndex = new Map();
 
   #xfKey(numFmtId, fontId, fillId, borderId, alignment) {
     return `${numFmtId}|${fontId}|${fillId}|${borderId}|${alignment ? JSON.stringify(alignment) : ''}`;
@@ -102,6 +103,17 @@ export class StyleRegistry {
     return index;
   }
 
+  dxfId(spec) {
+    const key = JSON.stringify(spec);
+    let id = this.#dxfIndex.get(key);
+    if (id === undefined) {
+      id = this.#dxfs.length;
+      this.#dxfs.push(spec);
+      this.#dxfIndex.set(key, id);
+    }
+    return id;
+  }
+
   /** Registers a named cell style (e.g. "Good", "Warning") on top of an xf. */
   registerNamedStyle(name, spec) {
     const xfId = this.styleIndexFor(spec);
@@ -119,7 +131,8 @@ export class StyleRegistry {
       + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
       + this.#cellXfsXml()
       + this.#cellStylesXml()
-      + '<dxfs count="0"/><tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>'
+      + this.#dxfsXml()
+      + '<tableStyles count="0" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16"/>'
       + '</styleSheet>';
   }
 
@@ -205,6 +218,47 @@ export class StyleRegistry {
     if (a.indent) attrs.push(` indent="${a.indent}"`);
     if (a.readingOrder) attrs.push(` readingOrder="${a.readingOrder}"`);
     return `<alignment${attrs.join('')}/>`;
+  }
+
+  #dxfsXml() {
+    if (!this.#dxfs.length) return '<dxfs count="0"/>';
+    const items = this.#dxfs.map((d) => {
+      const parts = [];
+      if (d.font) {
+        const f = d.font; const fp = [];
+        if (f.bold) fp.push('<b/>');
+        if (f.italic) fp.push('<i/>');
+        if (f.strike) fp.push('<strike/>');
+        if (f.underline) fp.push(f.underline === 'single' ? '<u/>' : `<u val="${f.underline}"/>`);
+        if (f.color) fp.push(`<color rgb="${f.color}"/>`);
+        if (f.size) fp.push(`<sz val="${f.size}"/>`);
+        if (f.name) fp.push(`<name val="${escapeXml(f.name)}"/>`);
+        parts.push(`<font>${fp.join('')}</font>`);
+      }
+      if (d.fill) {
+        const fg = d.fill.fgColor ?? d.fill;
+        if (typeof fg === 'string') {
+          parts.push(`<fill><patternFill><bgColor rgb="${fg}"/></patternFill></fill>`);
+        } else if (fg.fgColor) {
+          parts.push(`<fill><patternFill patternType="${fg.patternType ?? 'solid'}"><fgColor rgb="${fg.fgColor}"/>${fg.bgColor ? `<bgColor rgb="${fg.bgColor}"/>` : '<bgColor indexed="64"/>'}</patternFill></fill>`);
+        }
+      }
+      if (d.border) {
+        const side = (name) => {
+          const s = d.border[name];
+          if (!s || !s.style) return `<${name}/>`;
+          const color = s.color ? `<color rgb="${s.color}"/>` : '';
+          return `<${name} style="${s.style}">${color}</${name}>`;
+        };
+        parts.push(`<border>${side('left')}${side('right')}${side('top')}${side('bottom')}</border>`);
+      }
+      if (d.numFmt) {
+        const fmtId = this.#formatId(d.numFmt);
+        parts.push(`<numFmt numFmtId="${fmtId}" formatCode="${escapeXml(d.numFmt)}"/>`);
+      }
+      return `<dxf>${parts.join('')}</dxf>`;
+    });
+    return `<dxfs count="${items.length}">${items.join('')}</dxfs>`;
   }
 
   #cellStylesXml() {

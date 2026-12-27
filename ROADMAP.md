@@ -88,10 +88,21 @@ The foundation every later phase builds on.
 - [ ] Table total row formulas (deferred)
 - [ ] Cascading validation (deferred)
 
-## Phase 7: Conditional formatting
-- [ ] Cell value, text, date, duplicate/unique, top/bottom, average rules
-- [ ] Color scales, data bars, icon sets
-- [ ] Formula rules, priority, stop-if-true
+## Phase 7: Conditional formatting ✅
+- [x] Cell value rules (greaterThan, lessThan, between, equal, etc.) with dxf styling
+- [x] Text rules (containsText, notContainsText, beginsWith, endsWith)
+- [x] Color scales (2-color and 3-color gradients)
+- [x] Data bars (min-max visualization)
+- [x] Icon sets (arrows, traffic lights, flags, stars, etc.; reverse, showValue)
+- [x] Duplicate / unique value highlighting
+- [x] Top N / bottom N (count or percent)
+- [x] Above / below average (with equalAverage, stdDev)
+- [x] Time period rules (today, yesterday, lastWeek, thisMonth, etc.)
+- [x] Blanks / errors rules (containsBlanks, notContainsBlanks, containsErrors, notContainsErrors)
+- [x] Formula-based (expression) rules
+- [x] Priority ordering, sqref grouping
+- [x] Differential formatting (dxf) in styles.xml — font, fill, border, numFmt
+- [ ] *(deferred)* stopIfTrue flag, extLst data-bar extensions
 
 ## Phase 8: Images and drawings
 - [ ] PNG / JPEG / GIF, SVG and WebP → PNG

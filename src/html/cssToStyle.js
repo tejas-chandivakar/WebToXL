@@ -47,8 +47,8 @@ function parseBorderShorthand(raw) {
   // Pick Excel border weight from CSS width.
   let excelStyle = BORDER_STYLE_MAP[style] ?? 'thin';
   const widthPt = width === 'thin' ? 0.75 : width === 'medium' ? 1.5 : width === 'thick' ? 3 : parseLength(width) ?? 0.75;
-  if (excelStyle === 'thin' && widthPt >= 2.5) excelStyle = 'thick';
-  else if (excelStyle === 'thin' && widthPt >= 1.25) excelStyle = 'medium';
+  if (excelStyle === 'thin' && widthPt >= 2) excelStyle = 'thick';
+  else if (excelStyle === 'thin' && widthPt >= 1) excelStyle = 'medium';
   return color ? { style: excelStyle, color } : { style: excelStyle };
 }
 

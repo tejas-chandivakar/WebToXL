@@ -6,13 +6,13 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 14 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 15 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
 > conditional formatting, images, charts, protection, print setup,
 > DEFLATE compression, XLSX reader, CSV/TSV/JSON/Markdown/HTML export,
-> formula calculation engine).
-> Spreadsheet UI is next.
+> formula calculation engine, spreadsheet preview UI).
+> Developer experience is next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -456,4 +456,20 @@ engine.calculate('=VLOOKUP(10,A1:B2,2,FALSE)'); // 20
 FormulaEngine.registerFunction('DOUBLE', (args) => args[0] * 2);
 engine.calculate('=DOUBLE(21)');       // 42
 FormulaEngine.functions;               // ['SUM', 'AVERAGE', ...]
+```
+
+## Spreadsheet preview (Phase 15)
+
+```js
+import { Workbook, SpreadsheetView } from 'webtoxl';
+import { writeFileSync } from 'node:fs';
+
+const wb = new Workbook();
+wb.addSheet('Sales').addRow(['Product', 'Revenue']);
+const view = new SpreadsheetView(wb);
+
+writeFileSync('preview.html', view.toHTML());              // light theme
+writeFileSync('dark.html', view.toHTML({ theme: 'dark' })); // dark theme
+view.toJSON();              // { rows: [...], sheetName, merges }
+view.activeSheet = 1;       // switch sheets
 ```

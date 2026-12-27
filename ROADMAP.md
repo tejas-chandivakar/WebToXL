@@ -162,10 +162,14 @@ The foundation every later phase builds on.
 - [x] Custom function registration (FormulaEngine.registerFunction)
 - [ ] *(deferred)* Dependency graph, full recalculation, circular-reference detection
 
-## Phase 15: Spreadsheet UI (optional module)
-- [ ] Preview grid with virtual scrolling
-- [ ] Editing, formula bar, sheet tabs, toolbar
-- [ ] Copy / paste, undo / redo, keyboard navigation
+## Phase 15: Spreadsheet UI (optional module) ✅
+- [x] SpreadsheetView class: Workbook → HTML preview (light/dark theme)
+- [x] Column headers, row numbers, sticky header/corner, formula bar
+- [x] Sheet tabs with active indicator
+- [x] Merge cell support (rowspan/colspan)
+- [x] toJSON() for headless data extraction
+- [x] XSS-safe escaping, maxRows/maxCols limits
+- [ ] *(deferred)* Interactive editing, copy/paste, undo/redo, keyboard navigation
 
 ## Phase 16: Developer experience and platforms
 - [ ] TypeScript types

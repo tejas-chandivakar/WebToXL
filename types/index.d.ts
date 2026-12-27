@@ -8,6 +8,8 @@ export declare class Workbook {
   protect(options?: WorkbookProtectionOptions): void;
   toUint8Array(): Uint8Array;
   toUint8ArrayAsync(): Promise<Uint8Array>;
+  toBlobAsync(): Promise<Blob>;
+  downloadAsync(fileName?: string): Promise<void>;
 }
 
 export interface WorkbookProtectionOptions {
@@ -241,21 +243,49 @@ export interface GroupOptions {
 }
 
 // --- Reader ---
+export type CellKind = 'number' | 'date' | 'percent' | 'currency' | 'text' | 'boolean' | 'error';
+
+export interface ReadSheetOptions {
+  dates?: boolean;
+}
+
+export interface ToObjectsOptions {
+  headerRow?: number | 'auto';
+  range?: string;
+  skipEmptyRows?: boolean;
+  defval?: any;
+  dates?: boolean;
+}
+
 export declare class XlsxReader {
   static from(bytes: Uint8Array): XlsxReader;
+  static load(bytes: Uint8Array): Promise<XlsxReader>;
   get sheetNames(): string[];
-  readSheet(nameOrIndex?: string | number): SheetData;
+  readSheet(nameOrIndex?: string | number, options?: ReadSheetOptions): SheetData;
+  detectHeaderRow(nameOrIndex?: string | number): number;
+  toObjects(nameOrIndex?: string | number, options?: ToObjectsOptions): Record<string, any>[];
   toJSON(): Record<string, any>[];
-  toObjects(): Record<string, any>[];
   toHTML(): string;
 }
 
+export interface ReadCell {
+  ref: string;
+  value: any;
+  formula: string | null;
+  type: string | null;
+  style: number | null;
+  numFmt?: string;
+  kind?: CellKind;
+}
+
 export interface SheetData {
-  rows: Array<{ row: number; cells: Array<{ col: number; value: any; formula?: string }> }>;
+  rows: Array<{ row: number; cells: ReadCell[] }>;
   merges: string[];
   maxRow: number;
   maxCol: number;
 }
+
+export declare function serialToDate(serial: number, options?: { date1904?: boolean }): Date;
 
 // --- Export formats ---
 export declare function toCsv(sheet: Worksheet, options?: CsvOptions): string;

@@ -185,3 +185,20 @@ The foundation every later phase builds on.
 - [x] Package quality checks (all required fields, README covers all phases)
 - [x] v1.0.0 release
 - [ ] *(deferred)* OOXML schema validation in CI, documentation site, migration guides, npm publish
+
+## Phase 18: Browser reader ✅
+- [x] Bundler-safe zlib resolution via `#zlib` package imports (no top-level await)
+- [x] `XlsxReader.load(bytes)` — async entry point, decompresses via DecompressionStream
+- [x] `Workbook.toBlobAsync()` / `downloadAsync()` — browser-compatible compressed output
+- [x] Parse styles.xml: numFmt, cellXfs, built-in format IDs (date/percent/currency/text)
+- [x] Cell `numFmt` (format code string) and `kind` classification on every cell
+- [x] `serialToDate()` — inverse of dateToSerial, 1900 and 1904 date systems
+- [x] `toObjects()` rewrite: headerRow (number | 'auto'), range, skipEmptyRows, defval
+- [x] `detectHeaderRow()` — heuristic scanning top 20 rows
+- [x] XML parser hardening: namespace prefixes, single-quoted attrs, numeric entities
+- [x] `<rPh>` phonetic run skipping, empty `<v/>`, missing `r` attribute inference
+- [x] Clear error messages for .xls (OLE2), encrypted, and ZIP64 files
+- [x] Streaming single-pass parseSheet (no intermediate tag array)
+- [x] Benchmark: 100k × 10 in ~1.8s
+- [x] .xlsx fixture files and reader-fixtures tests (301 tests total)
+- [x] TypeScript types updated, README browser example

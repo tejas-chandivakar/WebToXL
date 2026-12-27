@@ -6,13 +6,13 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 15 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 16 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
 > conditional formatting, images, charts, protection, print setup,
 > DEFLATE compression, XLSX reader, CSV/TSV/JSON/Markdown/HTML export,
-> formula calculation engine, spreadsheet preview UI).
-> Developer experience is next.
+> formula calculation engine, spreadsheet preview UI, TypeScript types, CLI).
+> Quality & release is next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -473,3 +473,15 @@ writeFileSync('dark.html', view.toHTML({ theme: 'dark' })); // dark theme
 view.toJSON();              // { rows: [...], sheetName, merges }
 view.activeSheet = 1;       // switch sheets
 ```
+
+## CLI (Phase 16)
+
+```bash
+npx webtoxl data.html output.xlsx
+npx webtoxl report.csv output.xlsx
+npx webtoxl data.json output.md
+npx webtoxl data.html output.csv --bom
+npx webtoxl --version
+```
+
+TypeScript types are included via `types/index.d.ts`.

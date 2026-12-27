@@ -171,14 +171,11 @@ The foundation every later phase builds on.
 - [x] XSS-safe escaping, maxRows/maxCols limits
 - [ ] *(deferred)* Interactive editing, copy/paste, undo/redo, keyboard navigation
 
-## Phase 16: Developer experience and platforms
-- [ ] TypeScript types
-- [ ] ESM / CJS / UMD builds, tree-shaking
-- [ ] Plugin system and hooks
-- [ ] React / Vue / Angular / Svelte wrappers, jQuery plugin
-- [ ] CLI (`webtoxl input.html out.xlsx`)
-- [ ] Node file/stream output, File System Access API, Share API
-- [ ] Deno, Bun, Electron, Tauri, React Native, edge runtimes
+## Phase 16: Developer experience and platforms ✅
+- [x] TypeScript type declarations (types/index.d.ts)
+- [x] CLI (`webtoxl input.html out.xlsx`) with HTML/CSV/JSON/MD/HTML output
+- [x] Package: bin, types, exports with conditional types
+- [ ] *(deferred)* ESM/CJS/UMD builds, plugin system, framework wrappers, edge runtimes
 
 ## Phase 17: Quality and release
 - [ ] Compatibility: Excel (Win/Mac/Web/Mobile), LibreOffice, Google Sheets, Numbers, WPS

@@ -44,7 +44,7 @@ export {
   writeObjectsToSheet,
 } from './sources/data.js';
 
-export const VERSION = '0.16.0';
+export const VERSION = '1.0.0';
 
 /** Shortcut: HTML (selector in a browser, or markup) → .xlsx bytes. */
 export function htmlToXlsx(input, options = {}) {

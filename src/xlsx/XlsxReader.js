@@ -337,21 +337,107 @@ export class XlsxReader {
     return result;
   }
 
-  toObjects(nameOrIndex = 0) {
-    const sheet = this.readSheet(nameOrIndex);
-    if (sheet.rows.length === 0) return [];
-    const headers = sheet.rows[0].cells.map(c => c.value);
+  /**
+   * Guess the header row in a sheet.
+   * Scans the first ~20 rows for the first row that is mostly non-empty text
+   * and that is not followed by an empty row (gap) immediately after.
+   *
+   * @param {string|number} nameOrIndex
+   * @returns {number} 1-based row number
+   */
+  detectHeaderRow(nameOrIndex = 0) {
+    const sheet = this.readSheet(nameOrIndex, { dates: false });
+    return autoDetectHeaderRow(sheet);
+  }
+
+  /**
+   * @param {string|number} nameOrIndex
+   * @param {{
+   *   headerRow?: number | 'auto',
+   *   range?: string,
+   *   skipEmptyRows?: boolean,
+   *   defval?: any,
+   *   dates?: boolean,
+   * }} [options]
+   */
+  toObjects(nameOrIndex = 0, options = {}) {
+    const {
+      headerRow: hdrOpt = 1,
+      range,
+      skipEmptyRows = true,
+      defval = null,
+      dates,
+    } = options;
+
+    const sheet = this.readSheet(nameOrIndex, { dates });
+
+    // Parse the optional range (e.g. 'B3:H200').
+    let rangeMinCol = 1, rangeMaxCol = Infinity;
+    let rangeMinRow = 1, rangeMaxRow = Infinity;
+    if (range) {
+      const parts = range.split(':');
+      const tl = parseCellRef(parts[0]);
+      const br = parts[1] ? parseCellRef(parts[1]) : null;
+      if (tl) { rangeMinCol = tl.col; rangeMinRow = tl.row; }
+      if (br) { rangeMaxCol = br.col; rangeMaxRow = br.row; }
+    }
+
+    // Build a row-indexed map of data rows within range.
+    const rowMap = new Map();
+    for (const r of sheet.rows) {
+      if (r.row < rangeMinRow || r.row > rangeMaxRow) continue;
+      rowMap.set(r.row, r);
+    }
+
+    // Determine header row.
+    let hdrRowNum;
+    if (hdrOpt === 'auto') {
+      hdrRowNum = autoDetectHeaderRow(sheet, rangeMinRow, rangeMaxRow);
+    } else {
+      hdrRowNum = hdrOpt;
+    }
+
+    const hdrRow = rowMap.get(hdrRowNum);
+    if (!hdrRow) return [];
+
+    // Build header map: colNumber -> headerName.
+    const colToHeader = new Map();
+    const usedNames = new Map(); // name -> count, for dedup
+    for (const c of hdrRow.cells) {
+      const p = parseCellRef(c.ref);
+      if (!p || p.col < rangeMinCol || p.col > rangeMaxCol) continue;
+      let name = c.value != null && c.value !== '' ? String(c.value) : null;
+      if (!name) name = `Column_${colLetter(p.col)}`;
+      // De-duplicate
+      const count = usedNames.get(name) ?? 0;
+      usedNames.set(name, count + 1);
+      if (count > 0) name = `${name}_${count + 1}`;
+      colToHeader.set(p.col, name);
+    }
+
+    // All column numbers that have headers, for filling defval.
+    const allCols = [...colToHeader.keys()].sort((a, b) => a - b);
+
     const data = [];
-    for (let i = 1; i < sheet.rows.length; i++) {
+    for (const r of sheet.rows) {
+      if (r.row <= hdrRowNum) continue;
+      if (r.row < rangeMinRow || r.row > rangeMaxRow) continue;
+      // Check empty row.
+      const inRange = r.cells.filter(c => {
+        const p = parseCellRef(c.ref);
+        return p && p.col >= rangeMinCol && p.col <= rangeMaxCol;
+      });
+      if (skipEmptyRows && inRange.every(c => c.value == null || c.value === '')) continue;
+
       const obj = {};
-      for (const c of sheet.rows[i].cells) {
-        const parsed = parseCellRef(c.ref);
-        if (parsed) {
-          const headerIdx = parsed.col - (parseCellRef(sheet.rows[0].cells[0]?.ref)?.col ?? 1);
-          if (headerIdx >= 0 && headerIdx < headers.length) {
-            obj[headers[headerIdx]] = c.value;
-          }
-        }
+      // Pre-fill all headers with defval.
+      for (const col of allCols) obj[colToHeader.get(col)] = defval;
+      // Map cells by column.
+      for (const c of inRange) {
+        const p = parseCellRef(c.ref);
+        if (!p) continue;
+        const header = colToHeader.get(p.col);
+        if (header !== undefined) obj[header] = c.value;
       }
       data.push(obj);
     }
@@ -380,4 +466,41 @@ export class XlsxReader {
 
 function escHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function colLetter(n) {
+  let s = '';
+  while (n > 0) {
+    n--;
+    s = String.fromCharCode(65 + (n % 26)) + s;
+    n = Math.floor(n / 26);
+  }
+  return s;
+}
+
+/**
+ * Heuristic: pick the first row (in the top 20 rows within range) whose cells
+ * are mostly non-empty text and that is not followed by a gap.
+ */
+function autoDetectHeaderRow(sheet, minRow = 1, maxRow = Infinity) {
+  const rows = sheet.rows.filter(r => r.row >= minRow && r.row <= maxRow);
+  const limit = Math.min(rows.length, 20);
+  const rowNums = new Set(rows.map(r => r.row));
+
+  for (let i = 0; i < limit; i++) {
+    const r = rows[i];
+    if (r.cells.length === 0) continue;
+    // Count how many cells are non-empty text.
+    let textCount = 0;
+    for (const c of r.cells) {
+      if (c.value != null && c.value !== '' && typeof c.value === 'string') textCount++;
+    }
+    // "mostly": at least half the cells are non-empty text.
+    if (textCount < r.cells.length / 2) continue;
+    // Not followed by a gap — the row immediately after must exist in the data,
+    // or this is the boundary of the range.
+    if (rowNums.has(r.row + 1) || r.row + 1 > maxRow) return r.row;
+  }
+  // Fallback: first row.
+  return rows.length > 0 ? rows[0].row : minRow;
 }

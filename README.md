@@ -6,12 +6,12 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 11 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 12 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
 > conditional formatting, images, charts, protection, print setup,
-> DEFLATE compression).
-> Reader (round-trip) is next.
+> DEFLATE compression, XLSX reader).
+> Other formats are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -405,4 +405,20 @@ ws.printArea('Sheet1!$A$1:$D$50');
 ws.printTitles({ rows: '$1:$1' });
 ws.addRowPageBreak(26);
 ws.addColPageBreak('D');
+```
+
+## Reading XLSX files (Phase 12)
+
+```js
+import { XlsxReader } from 'webtoxl';
+import { readFileSync } from 'node:fs';
+
+const bytes = readFileSync('data.xlsx');
+const reader = XlsxReader.from(new Uint8Array(bytes));
+
+reader.sheetNames;        // ['Sheet1', 'Sheet2']
+reader.toJSON();          // [{ A1: 'Name', B1: 42 }, ...]
+reader.toObjects();       // [{ Name: 'Alice', Age: 30 }, ...]
+reader.toHTML();          // '<table>...'
+reader.readSheet('Sheet1'); // { rows, merges, maxRow, maxCol }
 ```

@@ -138,12 +138,13 @@ The foundation every later phase builds on.
 - [x] Async API: `toUint8ArrayAsync()` for browser/non-blocking compression
 - [ ] *(deferred)* ZIP64 for very large files, streaming writer, Web Worker support, benchmarks
 
-## Phase 12: Reader (Excel → HTML / JSON)
-- [ ] ZIP reader (STORE + DEFLATE)
-- [ ] Read values, formulas, styles, merges, images, charts
-- [ ] Render styled HTML, export JSON
-- [ ] Lossless round-trip of unknown parts
-- [ ] Encrypted files with a supplied password
+## Phase 12: Reader (Excel → HTML / JSON) ✅
+- [x] ZIP reader (STORE + DEFLATE) with CRC verification
+- [x] Read sheet names, cell values (string, number, boolean), formulas, merges
+- [x] Shared strings and inline strings support
+- [x] Export: `toJSON()`, `toObjects()` (header-keyed), `toHTML()` (table markup)
+- [x] Reads files from openpyxl and real Microsoft Excel
+- [ ] *(deferred)* Read styles/images/charts, lossless round-trip, encrypted files
 
 ## Phase 13: Other formats
 - [ ] CSV (BOM, delimiter), TSV, JSON, Markdown, HTML

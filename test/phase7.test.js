@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Workbook } from '../src/index.js';
 import { StyleRegistry } from '../src/xlsx/StyleRegistry.js';
+import { allXmlText } from './helpers.js';
 
 function xlsxParts(wb) {
   const buf = wb.toUint8Array();
@@ -10,9 +11,7 @@ function xlsxParts(wb) {
 }
 
 function xmlIncludes(wb, substr) {
-  const buf = xlsxParts(wb);
-  const text = new TextDecoder().decode(buf);
-  return text.includes(substr);
+  return allXmlText(wb).includes(substr);
 }
 
 describe('Phase 7 – Conditional formatting', () => {
@@ -25,7 +24,7 @@ describe('Phase 7 – Conditional formatting', () => {
       style: { font: { bold: true, color: 'FF9C0006' }, fill: 'FFFFC7CE' },
     });
     const buf = xlsxParts(wb);
-    const text = new TextDecoder().decode(buf);
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="cellIs"'));
     assert.ok(text.includes('operator="greaterThan"'));
     assert.ok(text.includes('<formula>50</formula>'));
@@ -39,7 +38,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'cellIs', operator: 'between', formula: '10', formula2: '90',
       style: { fill: 'FFFFFF00' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('operator="between"'));
     assert.ok(text.includes('<formula>10</formula>'));
     assert.ok(text.includes('<formula>90</formula>'));
@@ -54,7 +53,7 @@ describe('Phase 7 – Conditional formatting', () => {
       min: { type: 'min', color: 'FFF8696B' },
       max: { type: 'max', color: 'FF63BE7B' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="colorScale"'));
     assert.ok(text.includes('<cfvo type="min"/>'));
     assert.ok(text.includes('<cfvo type="max"/>'));
@@ -72,7 +71,7 @@ describe('Phase 7 – Conditional formatting', () => {
       mid: { type: 'percentile', val: 50, color: 'FFFFEB84' },
       max: { type: 'max', color: 'FF63BE7B' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="percentile"'));
     assert.ok(text.includes('rgb="FFFFEB84"'));
   });
@@ -84,7 +83,7 @@ describe('Phase 7 – Conditional formatting', () => {
     ws.addConditionalFormat('A1:A10', {
       type: 'dataBar', color: 'FF638EC6',
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="dataBar"'));
     assert.ok(text.includes('rgb="FF638EC6"'));
   });
@@ -101,7 +100,7 @@ describe('Phase 7 – Conditional formatting', () => {
         { type: 'percent', val: 67 },
       ],
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('iconSet="3Arrows"'));
     assert.ok(text.includes('<cfvo type="percent" val="33"/>'));
   });
@@ -114,7 +113,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'top10', rank: 5,
       style: { fill: 'FFFFFF00' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="top10"'));
     assert.ok(text.includes('rank="5"'));
   });
@@ -127,7 +126,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'top10', rank: 25, bottom: true, percent: true,
       style: { fill: 'FFFFC7CE' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('bottom="1"'));
     assert.ok(text.includes('percent="1"'));
   });
@@ -140,7 +139,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'duplicateValues',
       style: { fill: 'FFFFC7CE' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="duplicateValues"'));
   });
 
@@ -152,7 +151,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'uniqueValues',
       style: { fill: 'FFC6EFCE' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="uniqueValues"'));
   });
 
@@ -164,7 +163,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'containsText', text: 'Fail',
       style: { font: { color: 'FF9C0006' } },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="containsText"'));
     assert.ok(text.includes('operator="containsText"'));
     assert.ok(text.includes('text="Fail"'));
@@ -183,7 +182,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'endsWith', text: 'bc',
       style: { fill: 'FFFFFF00' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="beginsWith"'));
     assert.ok(text.includes('operator="beginsWith"'));
     assert.ok(text.includes('LEFT'));
@@ -199,7 +198,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'containsBlanks',
       style: { fill: 'FFF2F2F2' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="containsBlanks"'));
     assert.ok(text.includes('LEN(TRIM'));
   });
@@ -212,7 +211,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'expression', formula: '$A1>100',
       style: { font: { bold: true } },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="expression"'));
     assert.ok(text.includes('$A1&gt;100') || text.includes('$A1>100'));
   });
@@ -229,7 +228,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'aboveAverage', aboveAverage: false,
       style: { fill: 'FFFFC7CE' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="aboveAverage"'));
     assert.ok(text.includes('aboveAverage="0"'));
   });
@@ -242,7 +241,7 @@ describe('Phase 7 – Conditional formatting', () => {
       type: 'timePeriod', timePeriod: 'today',
       style: { fill: 'FFFFFF00' },
     });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('type="timePeriod"'));
     assert.ok(text.includes('timePeriod="today"'));
   });
@@ -267,7 +266,7 @@ describe('Phase 7 – Conditional formatting', () => {
     ws.addRow([1]);
     ws.addConditionalFormat('A1:A10', { type: 'cellIs', operator: 'greaterThan', formula: '90', style: { fill: 'FF00FF00' } });
     ws.addConditionalFormat('A1:A10', { type: 'cellIs', operator: 'lessThan', formula: '10', style: { fill: 'FFFF0000' } });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     const matches = text.match(/conditionalFormatting sqref="A1:A10"/g);
     assert.equal(matches?.length, 1, 'one conditionalFormatting element groups both rules');
   });
@@ -278,7 +277,7 @@ describe('Phase 7 – Conditional formatting', () => {
     ws.addRow([1]);
     ws.addConditionalFormat('A1:A10', { type: 'cellIs', operator: 'greaterThan', formula: '90', style: { fill: 'FF00FF00' } });
     ws.addConditionalFormat('B1:B10', { type: 'colorScale' });
-    const text = new TextDecoder().decode(xlsxParts(wb));
+    const text = allXmlText(wb);
     assert.ok(text.includes('priority="1"'));
     assert.ok(text.includes('priority="2"'));
   });

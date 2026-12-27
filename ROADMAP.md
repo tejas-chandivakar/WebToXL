@@ -132,12 +132,11 @@ The foundation every later phase builds on.
 - [x] Header/footer with field codes (&L, &C, &R, &P, &N, &D, &T)
 - [ ] *(deferred)* File encryption (Agile/AES), locked cells, hidden formulas, allow-edit ranges, header/footer images
 
-## Phase 11: Compression and performance
-- [ ] DEFLATE compression (native `CompressionStream` / zlib, fallback)
-- [ ] ZIP64 for very large files
-- [ ] Streaming writer, chunked processing, progress + abort
-- [ ] Web Worker support
-- [ ] Benchmarks
+## Phase 11: Compression and performance ✅
+- [x] DEFLATE compression via Node.js zlib (sync) and CompressionStream (async browser)
+- [x] Automatic method selection: DEFLATE when smaller, STORE fallback
+- [x] Async API: `toUint8ArrayAsync()` for browser/non-blocking compression
+- [ ] *(deferred)* ZIP64 for very large files, streaming writer, Web Worker support, benchmarks
 
 ## Phase 12: Reader (Excel → HTML / JSON)
 - [ ] ZIP reader (STORE + DEFLATE)

@@ -1,5 +1,5 @@
 import { Worksheet, validateSheetName } from './Worksheet.js';
-import { writeXlsx } from '../xlsx/XlsxWriter.js';
+import { writeXlsx, writeXlsxAsync } from '../xlsx/XlsxWriter.js';
 import {
   normalizeFont, normalizeFill, normalizeBorder, normalizeAlignment,
 } from '../format/style.js';
@@ -169,6 +169,12 @@ export class Workbook {
   toUint8Array() {
     if (this.#sheets.length === 0) throw new Error('A workbook needs at least one sheet; call addSheet() first');
     return writeXlsx(this);
+  }
+
+  /** Async version with DEFLATE compression (CompressionStream / zlib). */
+  async toUint8ArrayAsync() {
+    if (this.#sheets.length === 0) throw new Error('A workbook needs at least one sheet; call addSheet() first');
+    return writeXlsxAsync(this);
   }
 
   /** Browser / modern runtimes: returns a Blob with the Excel MIME type. */

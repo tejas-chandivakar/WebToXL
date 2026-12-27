@@ -1,9 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Workbook } from '../src/index.js';
+import { allXmlText } from './helpers.js';
 
 function xlsxText(wb) {
-  return new TextDecoder().decode(wb.toUint8Array());
+  return allXmlText(wb);
 }
 
 describe('Phase 10 – Protection & Print', () => {

@@ -962,7 +962,7 @@ function appPropsXml(props, sheets) {
  * @param {import('../core/Workbook.js').Workbook} workbook
  * @returns {Uint8Array}
  */
-export function writeXlsx(workbook) {
+function buildWorkbookZip(workbook) {
   const sheets = workbook.sheets;
   const now = new Date();
   const ctx = { strings: new SharedStrings(), styles: new StyleRegistry(), date1904: workbook.date1904 };
@@ -1063,7 +1063,15 @@ export function writeXlsx(workbook) {
   for (const img of allImages) zip.add(`xl/media/image${img.globalIndex + 1}.${img.extension}`, img.buffer);
   for (let ci = 0; ci < allCharts.length; ci++) zip.add(`xl/charts/chart${ci + 1}.xml`, chartXml(allCharts[ci]));
   zip.add('xl/sharedStrings.xml', ctx.strings.toXml());
-  return zip.toUint8Array(now);
+  return zip;
+}
+
+export function writeXlsx(workbook) {
+  return buildWorkbookZip(workbook).toUint8Array();
+}
+
+export async function writeXlsxAsync(workbook) {
+  return buildWorkbookZip(workbook).toUint8ArrayAsync();
 }
 
 export const _internal = { worksheetXml, SharedStrings, estimateNumberWidth, SheetRels };

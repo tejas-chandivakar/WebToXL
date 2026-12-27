@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Workbook } from '../src/index.js';
+import { allXmlText } from './helpers.js';
 
 // Minimal valid PNG (1x1 red pixel)
 function minimalPng() {
@@ -38,7 +39,7 @@ function fakeJpeg() {
 }
 
 function xlsxText(wb) {
-  return new TextDecoder().decode(wb.toUint8Array());
+  return allXmlText(wb);
 }
 
 describe('Phase 8 – Images and drawings', () => {

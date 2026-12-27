@@ -133,99 +133,130 @@ function parseCellRef(ref) {
   return { col: decodeCol(m[1]), row: parseInt(m[2], 10) };
 }
 
+/**
+ * Streaming sheet parser.
+ * Single pass over the XML: no intermediate tag array, no large allocations.
+ * Processes one regex match at a time with a lightweight state machine.
+ */
 function parseSheet(xml, sharedStrings) {
-  const tags = parseXml(xml);
   const rows = [];
   const merges = [];
-  let maxCol = 0;
-  let maxRow = 0;
-  let inferredRow = 0;
+  let maxCol = 0, maxRow = 0, inferredRow = 0;
 
-  let i = 0;
-  while (i < tags.length) {
-    if (tags[i].name === 'row' && tags[i].type === 'open') {
-      const rAttr = tags[i].attrs.r;
-      const rowNum = rAttr ? parseInt(rAttr, 10) : ++inferredRow;
-      inferredRow = rowNum;
-      if (rowNum > maxRow) maxRow = rowNum;
-      const rowClose = findClose(tags, 'row', i);
-      const cells = [];
-      let inferredCol = 0;
+  // Per-row state
+  let cells = null, rowNum = 0, inferredCol = 0;
+  // Per-cell state
+  let ref = '', cellT = null, cellS = null, value = null, formula = null;
+  let inlineStr = '', inIs = false, inRPh = false;
+  // Text-capture state
+  let captureTarget = '', captureStart = 0;
 
-      for (let j = i + 1; j < rowClose; j++) {
-        if (tags[j].name === 'c' && (tags[j].type === 'open' || tags[j].type === 'self')) {
-          let ref = tags[j].attrs.r;
-          if (!ref) {
-            inferredCol++;
-            ref = colLetter(inferredCol) + rowNum;
-          } else {
-            const refParsed = parseCellRef(ref);
-            if (refParsed) inferredCol = refParsed.col;
-          }
-          const type = tags[j].attrs.t;
-          const style = tags[j].attrs.s;
-          let value = null;
-          let formula = null;
+  const tagRe = /<(\/?)([\w:.]+)((?:\s+[\w:.-]+(?:="[^"]*"|='[^']*'))*)\s*(\/?)>/g;
+  const attrRe = /\s([\w:.-]+)(?:="([^"]*)"|='([^']*)')/g;
 
-          if (tags[j].type === 'open') {
-            const cClose = findClose(tags, 'c', j);
-            for (let k = j + 1; k < cClose; k++) {
-              if (tags[k].name === 'v') {
-                if (tags[k].type === 'self') {
-                  value = ''; // empty <v/>
-                } else if (tags[k].type === 'open') {
-                  const vClose = findClose(tags, 'v', k);
-                  value = textBetween(xml, tags[k].end, tags[vClose].start);
-                  k = vClose;
-                }
-              } else if (tags[k].name === 'f') {
-                if (tags[k].type === 'self') {
-                  // Shared-formula reference (<f t="shared" si="0"/>); no formula text
-                  // but the cached <v> still carries the value.
-                } else if (tags[k].type === 'open') {
-                  const fClose = findClose(tags, 'f', k);
-                  formula = textBetween(xml, tags[k].end, tags[fClose].start);
-                  k = fClose;
-                }
-              } else if (tags[k].name === 'is' && tags[k].type === 'open') {
-                const isClose = findClose(tags, 'is', k);
-                let inlineStr = '';
-                for (let m = k + 1; m < isClose; m++) {
-                  if (tags[m].name === 't' && tags[m].type === 'open') {
-                    const tClose = findClose(tags, 't', m);
-                    inlineStr += textBetween(xml, tags[m].end, tags[tClose].start);
-                    m = tClose;
-                  }
-                }
-                value = inlineStr;
-                k = isClose;
-              }
-            }
-            j = cClose;
-          }
+  function attrs(s) {
+    if (!s) return {};
+    const o = {};
+    attrRe.lastIndex = 0;
+    let am;
+    while ((am = attrRe.exec(s)) !== null) o[am[1]] = am[2] ?? am[3];
+    return o;
+  }
 
-          if (type === 's' && value !== null) {
-            value = sharedStrings[parseInt(value, 10)] ?? value;
-          } else if (type === 'b') {
-            value = value === '1';
-          } else if (type !== 'str' && type !== 'inlineStr' && type !== 'e' && value !== null) {
-            const n = Number(value);
-            if (!Number.isNaN(n)) value = n;
-          }
+  function emitCell() {
+    if (inlineStr) value = inlineStr;
+    let v = value;
+    if (cellT === 's' && v !== null) {
+      v = sharedStrings[parseInt(v, 10)] ?? v;
+    } else if (cellT === 'b') {
+      v = v === '1';
+    } else if (cellT !== 'str' && cellT !== 'inlineStr' && cellT !== 'e' && v !== null) {
+      const n = Number(v);
+      if (!Number.isNaN(n)) v = n;
+    }
+    const p = parseCellRef(ref);
+    if (p && p.col > maxCol) maxCol = p.col;
+    cells.push({ ref, value: v, formula, type: cellT, style: cellS ? parseInt(cellS, 10) : null });
+  }
 
-          const parsed = parseCellRef(ref);
-          if (parsed && parsed.col > maxCol) maxCol = parsed.col;
-          cells.push({ ref, value, formula, type, style: style ? parseInt(style, 10) : null });
-        }
+  function initCell(a) {
+    ref = a.r;
+    if (!ref) { inferredCol++; ref = colLetter(inferredCol) + rowNum; }
+    else { const rp = parseCellRef(ref); if (rp) inferredCol = rp.col; }
+    cellT = a.t ?? null; cellS = a.s ?? null;
+    value = null; formula = null; inlineStr = ''; inIs = false; inRPh = false;
+  }
+
+  let m;
+  while ((m = tagRe.exec(xml)) !== null) {
+    const isClose = m[1] === '/';
+    const name = localName(m[2]);
+    const isSelf = m[4] === '/';
+    const end = m.index + m[0].length;
+
+    // ---- Text capture mode (inside <v>, <f>, or <t>) ----
+    if (captureTarget) {
+      if (isClose && name === captureTarget) {
+        const text = decodeEntities(xml.substring(captureStart, m.index));
+        if (captureTarget === 'v') value = text;
+        else if (captureTarget === 'f') formula = text;
+        else if (captureTarget === 't' && !inRPh) inlineStr += text;
+        captureTarget = '';
       }
+      continue; // skip all other tags while capturing text
+    }
 
-      rows.push({ row: rowNum, cells });
-      i = rowClose + 1;
-    } else if (tags[i].name === 'mergeCell' && (tags[i].type === 'self' || tags[i].type === 'open')) {
-      merges.push(tags[i].attrs.ref);
-      i++;
-    } else {
-      i++;
+    // ---- Row ----
+    if (name === 'row') {
+      if (!isClose && !isSelf) {
+        const a = attrs(m[3]);
+        rowNum = a.r ? parseInt(a.r, 10) : ++inferredRow;
+        inferredRow = rowNum;
+        if (rowNum > maxRow) maxRow = rowNum;
+        cells = [];
+        inferredCol = 0;
+      } else if (isClose && cells) {
+        rows.push({ row: rowNum, cells });
+        cells = null;
+      }
+      continue;
+    }
+
+    // Everything below requires an open row.
+    if (!cells) {
+      // Merge cells can be outside <sheetData>.
+      if (name === 'mergeCell') {
+        const a = attrs(m[3]);
+        if (a.ref) merges.push(a.ref);
+      }
+      continue;
+    }
+
+    // ---- Cell ----
+    if (name === 'c') {
+      if (isSelf) { initCell(attrs(m[3])); emitCell(); }
+      else if (!isClose) { initCell(attrs(m[3])); }
+      else { emitCell(); } // </c>
+      continue;
+    }
+
+    // ---- Value / formula / inline-string parts (inside a cell) ----
+    if (name === 'v') {
+      if (isSelf) value = '';
+      else if (!isClose) { captureTarget = 'v'; captureStart = end; }
+    } else if (name === 'f') {
+      if (!isClose && !isSelf) { captureTarget = 'f'; captureStart = end; }
+    } else if (name === 'is') {
+      if (!isClose && !isSelf) inIs = true;
+      else if (isClose) inIs = false;
+    } else if (name === 'rPh') {
+      if (!isClose && !isSelf) inRPh = true;
+      else if (isClose) inRPh = false;
+    } else if (name === 't' && inIs && !inRPh) {
+      if (!isClose && !isSelf) { captureTarget = 't'; captureStart = end; }
+    } else if (name === 'mergeCell') {
+      const a = attrs(m[3]);
+      if (a.ref) merges.push(a.ref);
     }
   }
 

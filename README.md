@@ -6,11 +6,11 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 9 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 10 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
-> conditional formatting, images, charts).
-> Protection and print setup are next.
+> conditional formatting, images, charts, protection, print setup).
+> Compression and performance are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -374,3 +374,34 @@ ws.addChart({
 ```
 
 **Chart types:** `bar` · `column` · `line` · `pie` · `doughnut` · `area` · `scatter`.
+
+## Protection (Phase 10)
+
+```js
+// Sheet protection
+ws.protect({ password: 'secret', sheet: true });
+
+// Workbook protection
+wb.protect({ lockStructure: true });
+```
+
+## Print setup (Phase 10)
+
+```js
+ws.pageSetup({
+  orientation: 'landscape',
+  paperSize: 1,
+  fitToWidth: 1, fitToHeight: 0,
+  margins: { left: 0.5, right: 0.5, top: 1, bottom: 1 },
+});
+
+ws.headerFooter({
+  oddHeader: '&CReport Title',
+  oddFooter: '&LConfidential&CPage &P of &N&R&D',
+});
+
+ws.printArea('Sheet1!$A$1:$D$50');
+ws.printTitles({ rows: '$1:$1' });
+ws.addRowPageBreak(26);
+ws.addColPageBreak('D');
+```

@@ -8,6 +8,17 @@ import { normalizeFill, normalizeFont, normalizeBorder, normalizeAlignment, merg
 
 const FORBIDDEN_NAME_CHARS = /[\[\]:*?/\\]/;
 
+function excelPasswordHash(pwd) {
+  let hash = 0;
+  for (let i = pwd.length - 1; i >= 0; i--) {
+    hash ^= pwd.charCodeAt(i);
+    hash = ((hash >> 14) & 0x01) | ((hash << 1) & 0x7FFF);
+  }
+  hash ^= pwd.length;
+  hash ^= 0xCE4B;
+  return hash.toString(16).toUpperCase().padStart(4, '0');
+}
+
 function detectImageType(buf) {
   if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'png';
   if (buf[0] === 0xFF && buf[1] === 0xD8) return 'jpeg';
@@ -63,6 +74,20 @@ export class Worksheet {
   #images = [];
   /** @type {Array} charts */
   #charts = [];
+  /** @type {object|null} sheet protection */
+  #protection = null;
+  /** @type {object|null} page setup */
+  #pageSetup = null;
+  /** @type {object|null} header/footer */
+  #headerFooter = null;
+  /** @type {string|null} print area */
+  #printArea = null;
+  /** @type {{rows?:string,cols?:string}|null} print titles */
+  #printTitles = null;
+  /** @type {number[]} row page breaks (1-based) */
+  #rowBreaks = [];
+  /** @type {number[]} column page breaks (1-based) */
+  #colBreaks = [];
   /** @type {Array<{min:number,max:number,level:number,collapsed?:boolean,hidden?:boolean}>} */
   #colOutline = [];
   /** @type {Map<number, {level:number,collapsed?:boolean}>} */
@@ -251,6 +276,49 @@ export class Worksheet {
     this.#charts.push(chart);
     return this;
   }
+
+  /**
+   * Protects the sheet. password is an optional legacy hash (Excel XOR).
+   *   protect({ password: 'secret', sheet: true, objects: true, scenarios: true, formatCells: false })
+   */
+  protect(opts = {}) {
+    this.#protection = { sheet: true, objects: true, scenarios: true, ...opts };
+    if (opts.password) {
+      this.#protection._hash = excelPasswordHash(opts.password);
+      delete this.#protection.password;
+    }
+    return this;
+  }
+
+  /**
+   * Page setup: orientation, paper size, margins, scaling, fit-to-page.
+   *   pageSetup({ orientation: 'landscape', paperSize: 1, fitToWidth: 1, fitToHeight: 1 })
+   */
+  pageSetup(opts = {}) {
+    this.#pageSetup = { ...this.#pageSetup, ...opts };
+    return this;
+  }
+
+  /**
+   * Header/footer text. Use &L, &C, &R for left/center/right.
+   *   headerFooter({ oddHeader: '&CPage &P of &N', oddFooter: '&L&D &R&T' })
+   */
+  headerFooter(opts = {}) {
+    this.#headerFooter = { ...this.#headerFooter, ...opts };
+    return this;
+  }
+
+  /** Sets the print area. */
+  printArea(range) { this.#printArea = range; return this; }
+
+  /** Sets repeating rows/cols for printing. */
+  printTitles(opts = {}) { this.#printTitles = opts; return this; }
+
+  /** Adds a horizontal page break before the given row (1-based). */
+  addRowPageBreak(row) { this.#rowBreaks.push(row); return this; }
+
+  /** Adds a vertical page break before the given column (1-based). */
+  addColPageBreak(col) { this.#colBreaks.push(typeof col === 'string' ? lettersToColumn(col) : col); return this; }
 
   /** Groups columns or rows. Level 1-7. */
   groupColumns(from, to, { level = 1, collapsed = false, hidden = false } = {}) {
@@ -536,6 +604,13 @@ export class Worksheet {
   get _cfRules() { return this.#cfRules; }
   get _images() { return this.#images; }
   get _charts() { return this.#charts; }
+  get _protection() { return this.#protection; }
+  get _pageSetup() { return this.#pageSetup; }
+  get _headerFooter() { return this.#headerFooter; }
+  get _printArea() { return this.#printArea; }
+  get _printTitles() { return this.#printTitles; }
+  get _rowBreaks() { return this.#rowBreaks; }
+  get _colBreaks() { return this.#colBreaks; }
   get _colOutline() { return this.#colOutline; }
   _rowOutlineFor(row) { return this.#rowOutline.get(row) ?? null; }
   get _rowOutlineCount() { return this.#rowOutline.size; }

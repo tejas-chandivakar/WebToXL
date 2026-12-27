@@ -123,12 +123,14 @@ The foundation every later phase builds on.
 - [x] Grouping modes (clustered, stacked, standard)
 - [ ] *(deferred)* Bubble, radar, combo charts, secondary axis, trendlines, data labels, series styles, chart sheets, sparklines, Chart.js/ECharts config
 
-## Phase 10: Protection and print setup
-- [ ] Sheet / workbook protection, locked cells, hidden formulas, allow-edit ranges
-- [ ] File encryption (Agile / AES)
-- [ ] Page setup: orientation, paper, margins, scaling, fit-to-page
-- [ ] Print area, print titles, page breaks
-- [ ] Header / footer with fields and images
+## Phase 10: Protection and print setup ✅
+- [x] Sheet protection with password hash (Excel XOR legacy)
+- [x] Workbook protection (lockStructure, lockWindows)
+- [x] Page setup: orientation, paper size, margins, scaling, fit-to-page
+- [x] Print area, print titles (repeating rows/cols)
+- [x] Row and column page breaks
+- [x] Header/footer with field codes (&L, &C, &R, &P, &N, &D, &T)
+- [ ] *(deferred)* File encryption (Agile/AES), locked cells, hidden formulas, allow-edit ranges, header/footer images
 
 ## Phase 11: Compression and performance
 - [ ] DEFLATE compression (native `CompressionStream` / zlib, fallback)

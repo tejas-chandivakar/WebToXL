@@ -35,6 +35,7 @@ export class Workbook {
   #definedNames = [];
   #sharedFormulaCounter = 0;
   #tableCounter = 0;
+  #workbookProtection = null;
 
   /**
    * @param {object} [options]
@@ -110,6 +111,13 @@ export class Workbook {
   get definedNames() {
     return this.#definedNames.map((e) => ({ ...e }));
   }
+
+  protect(opts = {}) {
+    this.#workbookProtection = { lockStructure: true, ...opts };
+    return this;
+  }
+
+  get _workbookProtection() { return this.#workbookProtection; }
 
   /** @internal issues shared-formula indexes */
   _nextSharedFormulaId() { return this.#sharedFormulaCounter++; }

@@ -298,6 +298,85 @@ function dataValidationsXml(sheet) {
   return `<dataValidations count="${items.length}">${items.join('')}</dataValidations>`;
 }
 
+function sheetProtectionXml(sheet) {
+  const p = sheet._protection;
+  if (!p) return '';
+  const attrs = [];
+  if (p._hash) attrs.push(`password="${p._hash}"`);
+  if (p.sheet) attrs.push('sheet="1"');
+  if (p.objects) attrs.push('objects="1"');
+  if (p.scenarios) attrs.push('scenarios="1"');
+  if (p.formatCells === false) attrs.push('formatCells="0"');
+  if (p.formatColumns === false) attrs.push('formatColumns="0"');
+  if (p.formatRows === false) attrs.push('formatRows="0"');
+  if (p.insertColumns === false) attrs.push('insertColumns="0"');
+  if (p.insertRows === false) attrs.push('insertRows="0"');
+  if (p.insertHyperlinks === false) attrs.push('insertHyperlinks="0"');
+  if (p.deleteColumns === false) attrs.push('deleteColumns="0"');
+  if (p.deleteRows === false) attrs.push('deleteRows="0"');
+  if (p.sort === false) attrs.push('sort="0"');
+  if (p.autoFilter === false) attrs.push('autoFilter="0"');
+  if (p.pivotTables === false) attrs.push('pivotTables="0"');
+  return `<sheetProtection ${attrs.join(' ')}/>`;
+}
+
+function pageMarginsXml(sheet) {
+  const ps = sheet._pageSetup;
+  if (ps && ps.margins) {
+    const m = ps.margins;
+    return `<pageMargins left="${m.left ?? 0.7}" right="${m.right ?? 0.7}" top="${m.top ?? 0.75}" bottom="${m.bottom ?? 0.75}" header="${m.header ?? 0.3}" footer="${m.footer ?? 0.3}"/>`;
+  }
+  return '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>';
+}
+
+function pageSetupXml(sheet) {
+  const ps = sheet._pageSetup;
+  if (!ps) return '';
+  const attrs = [];
+  if (ps.orientation) attrs.push(`orientation="${ps.orientation}"`);
+  if (ps.paperSize !== undefined) attrs.push(`paperSize="${ps.paperSize}"`);
+  if (ps.scale !== undefined) attrs.push(`scale="${ps.scale}"`);
+  if (ps.fitToWidth !== undefined) attrs.push(`fitToWidth="${ps.fitToWidth}"`);
+  if (ps.fitToHeight !== undefined) attrs.push(`fitToHeight="${ps.fitToHeight}"`);
+  if (ps.firstPageNumber !== undefined) {
+    attrs.push(`firstPageNumber="${ps.firstPageNumber}" useFirstPageNumber="1"`);
+  }
+  if (ps.horizontalDpi !== undefined) attrs.push(`horizontalDpi="${ps.horizontalDpi}"`);
+  if (ps.verticalDpi !== undefined) attrs.push(`verticalDpi="${ps.verticalDpi}"`);
+  if (!attrs.length) return '';
+  return `<pageSetup ${attrs.join(' ')}/>`;
+}
+
+function headerFooterXml(sheet) {
+  const hf = sheet._headerFooter;
+  if (!hf) return '';
+  const parts = [];
+  if (hf.oddHeader) parts.push(`<oddHeader>${escapeXml(hf.oddHeader)}</oddHeader>`);
+  if (hf.oddFooter) parts.push(`<oddFooter>${escapeXml(hf.oddFooter)}</oddFooter>`);
+  if (hf.evenHeader) parts.push(`<evenHeader>${escapeXml(hf.evenHeader)}</evenHeader>`);
+  if (hf.evenFooter) parts.push(`<evenFooter>${escapeXml(hf.evenFooter)}</evenFooter>`);
+  if (hf.firstHeader) parts.push(`<firstHeader>${escapeXml(hf.firstHeader)}</firstHeader>`);
+  if (hf.firstFooter) parts.push(`<firstFooter>${escapeXml(hf.firstFooter)}</firstFooter>`);
+  if (!parts.length) return '';
+  const df = hf.differentFirst ? ' differentFirst="1"' : '';
+  const de = hf.differentOddEven ? ' differentOddEven="1"' : '';
+  return `<headerFooter${df}${de}>${parts.join('')}</headerFooter>`;
+}
+
+function rowBreaksXml(sheet) {
+  const brks = sheet._rowBreaks;
+  if (!brks.length) return '';
+  const items = brks.map(r => `<brk id="${r}" max="16383" man="1"/>`).join('');
+  return `<rowBreaks count="${brks.length}" manualBreakCount="${brks.length}">${items}</rowBreaks>`;
+}
+
+function colBreaksXml(sheet) {
+  const brks = sheet._colBreaks;
+  if (!brks.length) return '';
+  const items = brks.map(c => `<brk id="${c}" max="1048575" man="1"/>`).join('');
+  return `<colBreaks count="${brks.length}" manualBreakCount="${brks.length}">${items}</colBreaks>`;
+}
+
 function cfvoXml(cfvo) {
   if (!cfvo) return '';
   const type = cfvo.type ?? 'num';
@@ -492,12 +571,17 @@ function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId, drawingR
     + '<sheetFormatPr defaultRowHeight="15"/>'
     + colsXml(sheet, widths, ctx)
     + (rows.length ? `<sheetData>${rows.join('')}</sheetData>` : '<sheetData/>')
+    + sheetProtectionXml(sheet)
     + autoFilterXml(sheet)
     + mergeCellsXml(sheet._mergeRefs)
     + conditionalFormattingXml(sheet, ctx)
     + dataValidationsXml(sheet)
     + hyperlinks
-    + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
+    + pageMarginsXml(sheet)
+    + pageSetupXml(sheet)
+    + headerFooterXml(sheet)
+    + rowBreaksXml(sheet)
+    + colBreaksXml(sheet)
     + (drawingRId ? `<drawing r:id="${drawingRId}"/>` : '')
     + legacyDrawing
     + tableParts
@@ -516,7 +600,16 @@ function definedNamesXml(entries) {
   return `<definedNames>${xml}</definedNames>`;
 }
 
-function workbookXml(sheets, date1904, definedNames) {
+function workbookProtectionXml(wb) {
+  const p = wb._workbookProtection;
+  if (!p) return '';
+  const attrs = [];
+  if (p.lockStructure) attrs.push('lockStructure="1"');
+  if (p.lockWindows) attrs.push('lockWindows="1"');
+  return `<workbookProtection ${attrs.join(' ')}/>`;
+}
+
+function workbookXml(sheets, date1904, definedNames, workbook) {
   const entries = sheets
     .map((s, i) => {
       const state = s.hidden ? ' state="hidden"' : '';
@@ -526,6 +619,7 @@ function workbookXml(sheets, date1904, definedNames) {
   return XML_HEADER
     + `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">`
     + (date1904 ? '<workbookPr date1904="1"/>' : '')
+    + (workbook ? workbookProtectionXml(workbook) : '')
     + '<bookViews><workbookView activeTab="0"/></bookViews>'
     + `<sheets>${entries}</sheets>`
     + definedNamesXml(definedNames)
@@ -937,7 +1031,22 @@ export function writeXlsx(workbook) {
   zip.add('_rels/.rels', rootRelsXml());
   zip.add('docProps/core.xml', corePropsXml(workbook.properties, now));
   zip.add('docProps/app.xml', appPropsXml(workbook.properties, sheets));
-  zip.add('xl/workbook.xml', workbookXml(sheets, workbook.date1904, workbook.definedNames));
+  const allDefinedNames = [...(workbook.definedNames || [])];
+  sheets.forEach((sheet, i) => {
+    if (sheet._printArea) {
+      allDefinedNames.push({ name: '_xlnm.Print_Area', localSheetId: i, formula: sheet._printArea });
+    }
+    const pt = sheet._printTitles;
+    if (pt) {
+      const parts = [];
+      if (pt.rows) parts.push(`${sheet.name}!${pt.rows}`);
+      if (pt.cols) parts.push(`${sheet.name}!${pt.cols}`);
+      if (parts.length) {
+        allDefinedNames.push({ name: '_xlnm.Print_Titles', localSheetId: i, formula: parts.join(',') });
+      }
+    }
+  });
+  zip.add('xl/workbook.xml', workbookXml(sheets, workbook.date1904, allDefinedNames, workbook));
   zip.add('xl/_rels/workbook.xml.rels', workbookRelsXml(sheets.length));
   zip.add('xl/styles.xml', ctx.styles.toXml());
   sheetParts.forEach((xml, i) => zip.add(`xl/worksheets/sheet${i + 1}.xml`, xml));

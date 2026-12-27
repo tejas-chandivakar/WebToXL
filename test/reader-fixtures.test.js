@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { XlsxReader } from '../src/index.js';
+import { XlsxReader, Workbook } from '../src/index.js';
 
 function fixture(name) {
   return readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -78,5 +78,63 @@ describe('Reader – fixture files', () => {
     const row2 = sheet.rows.find(r => r.row === 2);
     assert.equal(row2.cells[1].value, 0);
     assert.equal(row2.cells[2].value, -1.5);
+  });
+});
+
+describe('Reader – header row detection', () => {
+  function sheetOf(rows) {
+    const wb = new Workbook();
+    const ws = wb.addSheet('S');
+    rows.forEach((cells, i) => cells.forEach((v, j) => {
+      if (v !== undefined) ws.cell(i + 1, j + 1).value = v;
+    }));
+    return XlsxReader.from(wb.toUint8Array());
+  }
+
+  test('title directly above header (no gap) is skipped', () => {
+    const r = sheetOf([
+      ['Sales Report 2026'],
+      ['Region', 'Product', 'Qty', 'Price'],
+      ['North', 'Tea', 5, 10.5],
+      ['South', 'Milk', 3, 2],
+    ]);
+    assert.equal(r.detectHeaderRow(0), 2);
+    const objs = r.toObjects(0, { headerRow: 'auto' });
+    assert.equal(objs.length, 2);
+    assert.deepEqual(objs[0], { Region: 'North', Product: 'Tea', Qty: 5, Price: 10.5 });
+  });
+
+  test('title and subtitle directly above header are skipped', () => {
+    const r = sheetOf([
+      ['ACME Ltd'],
+      ['Period:', 'Jan 2026'],
+      ['Date', 'Region', 'Product', 'Qty', 'Amount'],
+      [45658, 'East', 'Sugar', 2, 90],
+    ]);
+    assert.equal(r.detectHeaderRow(0), 3);
+  });
+
+  test('header with a blank column name is still found', () => {
+    const r = sheetOf([
+      ['Name', undefined, 'City', 'Score'],
+      ['Asha', 'x', 'Surat', 90],
+      ['Ravi', 'y', 'Rajkot', 85],
+    ]);
+    assert.equal(r.detectHeaderRow(0), 1);
+  });
+
+  test('single-column sheet uses its first row', () => {
+    const r = sheetOf([['Name'], ['Asha'], ['Ravi']]);
+    assert.equal(r.detectHeaderRow(0), 1);
+  });
+
+  test('range limits the columns used to judge the header', () => {
+    const r = sheetOf([
+      ['Note', 'Q', 'R'],
+      [undefined, 'Item', 'Qty'],
+      [undefined, 'Pen', 4],
+    ]);
+    const objs = r.toObjects(0, { headerRow: 'auto', range: 'B2:C10' });
+    assert.deepEqual(objs, [{ Item: 'Pen', Qty: 4 }]);
   });
 });

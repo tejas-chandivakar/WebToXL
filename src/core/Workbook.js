@@ -34,6 +34,7 @@ export class Workbook {
   /** @type {Array<{ name:string, formula:string, localSheetId?:number, comment?:string, hidden?:boolean }>} */
   #definedNames = [];
   #sharedFormulaCounter = 0;
+  #tableCounter = 0;
 
   /**
    * @param {object} [options]
@@ -112,6 +113,8 @@ export class Workbook {
 
   /** @internal issues shared-formula indexes */
   _nextSharedFormulaId() { return this.#sharedFormulaCounter++; }
+  /** @internal issues Table ids */
+  _nextTableId() { return ++this.#tableCounter; }
 
   /** @returns {Worksheet[]} a copy of the sheet list, in tab order */
   get sheets() {

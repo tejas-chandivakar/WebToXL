@@ -38,10 +38,166 @@ export class Worksheet {
   /** @type {Map<number, { height?:number, hidden?:boolean, style?:object }>} */
   #rowProps = new Map();
 
+  /** @type {object | null} freeze / split pane spec */
+  #pane = null;
+  /** @type {object} sheet-view flags */
+  #view = { showGridLines: true, showRowColHeaders: true, zoomScale: null, rightToLeft: false, tabSelected: false, topLeftCell: null };
+  #hidden = false;
+  #tabColor = null;
+  /** @type {string | null} auto-filter range */
+  #autoFilter = null;
+  /** @type {Array<{top:number,left:number,bottom:number,right:number,name:string,style:string|null,totalRow:boolean,columnNames:string[]}>} */
+  #tables = [];
+  /** @type {Array<{sqref:string,type:string,operator?:string,formula1?:string,formula2?:string,allowBlank?:boolean,showDropDown?:boolean,showInputMessage?:boolean,promptTitle?:string,prompt?:string,showErrorMessage?:boolean,errorTitle?:string,error?:string,errorStyle?:string}>} */
+  #validations = [];
+  /** @type {Array<{min:number,max:number,level:number,collapsed?:boolean,hidden?:boolean}>} */
+  #colOutline = [];
+  /** @type {Map<number, {level:number,collapsed?:boolean}>} */
+  #rowOutline = new Map();
+
   constructor(workbook, name) {
     validateSheetName(name);
     this.workbook = workbook;
     this.name = name;
+  }
+
+  // --- View, freeze, tab color, hidden ----------------------------------
+
+  /**
+   * Freezes rows above / columns left of the split.
+   *   freeze({ row: 1 })                — freeze top row
+   *   freeze({ col: 1 })                — freeze first column
+   *   freeze({ row: 1, col: 1 })        — freeze header + leftmost column
+   *   freeze({ row: 2, col: 1, topLeft: 'B3' })
+   */
+  freeze(spec = {}) {
+    const row = Number(spec.row) || 0;
+    const col = Number(spec.col) || 0;
+    if (!row && !col) { this.#pane = null; return this; }
+    const topLeft = spec.topLeft ?? encodeCell((row || 0) + 1, (col || 0) + 1);
+    this.#pane = {
+      type: 'frozen',
+      xSplit: col, ySplit: row,
+      topLeftCell: topLeft,
+      activePane: col && row ? 'bottomRight' : col ? 'topRight' : 'bottomLeft',
+    };
+    return this;
+  }
+
+  /** Split (non-frozen) pane. Rare, but supported. */
+  split(spec = {}) {
+    const row = Number(spec.row) || 0;
+    const col = Number(spec.col) || 0;
+    this.#pane = {
+      type: 'split',
+      xSplit: col, ySplit: row,
+      topLeftCell: spec.topLeft ?? null,
+      activePane: 'bottomRight',
+    };
+    return this;
+  }
+
+  /** Hides this sheet. Pass false to show again. At least one sheet must stay visible. */
+  hide(on = true) {
+    this.#hidden = Boolean(on);
+    return this;
+  }
+  get hidden() { return this.#hidden; }
+
+  /** Tab color — css color, or null to clear. */
+  tabColor(value) {
+    this.#tabColor = value || null;
+    return this;
+  }
+
+  /** Sheet view flags. Pass `{ showGridLines:false }` and so on. */
+  view(spec = {}) {
+    if ('showGridLines' in spec) this.#view.showGridLines = Boolean(spec.showGridLines);
+    if ('showRowColHeaders' in spec) this.#view.showRowColHeaders = Boolean(spec.showRowColHeaders);
+    if ('zoomScale' in spec) this.#view.zoomScale = spec.zoomScale ? Number(spec.zoomScale) : null;
+    if ('rightToLeft' in spec) this.#view.rightToLeft = Boolean(spec.rightToLeft);
+    if ('topLeftCell' in spec) this.#view.topLeftCell = spec.topLeftCell || null;
+    return this;
+  }
+
+  /** Turns on an auto-filter over a range or the current used range. */
+  autoFilter(range) {
+    if (range === false) { this.#autoFilter = null; return this; }
+    if (range === undefined || range === true) {
+      const d = this.dimensions;
+      if (!d) return this;
+      this.#autoFilter = `${encodeCell(d.top, d.left)}:${encodeCell(d.bottom, d.right)}`;
+    } else {
+      this.#autoFilter = String(range);
+    }
+    return this;
+  }
+
+  /** Registers an Excel Table (ListObject) over a range. */
+  addTable(range, options = {}) {
+    const [a, b] = String(range).split(':');
+    if (!b) throw new RangeError(`addTable needs a range like "A1:D20" (got "${range}")`);
+    const tl = decodeCell(a); const br = decodeCell(b);
+    const top = Math.min(tl.row, br.row);
+    const bottom = Math.max(tl.row, br.row);
+    const left = Math.min(tl.col, br.col);
+    const right = Math.max(tl.col, br.col);
+    const columnNames = [];
+    for (let c = left; c <= right; c++) {
+      const label = options.columns?.[c - left] ?? this.getValue(top, c) ?? `Column${c - left + 1}`;
+      columnNames.push(String(label));
+    }
+    this.#tables.push({
+      top, left, bottom, right,
+      name: options.name ?? `Table${this.workbook._nextTableId()}`,
+      style: options.style ?? 'TableStyleMedium2',
+      totalRow: Boolean(options.totalRow),
+      columnNames,
+    });
+    return this;
+  }
+
+  /**
+   * Adds a data-validation rule.
+   *   addValidation('A2:A100', { type:'list', values:['Low','Medium','High'] })
+   *   addValidation('B2:B100', { type:'decimal', operator:'between', formula1:0, formula2:100 })
+   *   addValidation('C2:C100', { type:'date', operator:'greaterThan', formula1:'2026-01-01' })
+   */
+  addValidation(sqref, spec = {}) {
+    const type = spec.type ?? 'any';
+    const rule = {
+      sqref: String(sqref),
+      type,
+      operator: spec.operator,
+      formula1: spec.formula1 !== undefined ? formatValidationValue(type, spec.formula1, spec.values) : undefined,
+      formula2: spec.formula2 !== undefined ? formatValidationValue(type, spec.formula2) : undefined,
+      allowBlank: spec.allowBlank !== false,
+      showDropDown: spec.showDropDown === false ? true : false, // Excel inverts this flag
+      showInputMessage: Boolean(spec.prompt),
+      promptTitle: spec.promptTitle,
+      prompt: spec.prompt,
+      showErrorMessage: Boolean(spec.error),
+      errorTitle: spec.errorTitle,
+      error: spec.error,
+      errorStyle: spec.errorStyle ?? 'stop',
+    };
+    if (type === 'list' && spec.values && !rule.formula1) {
+      rule.formula1 = `"${spec.values.map((v) => String(v).replace(/"/g, '""')).join(',')}"`;
+    }
+    this.#validations.push(rule);
+    return this;
+  }
+
+  /** Groups columns or rows. Level 1-7. */
+  groupColumns(from, to, { level = 1, collapsed = false, hidden = false } = {}) {
+    const a = resolveColumn(from), b = resolveColumn(to);
+    this.#colOutline.push({ min: Math.min(a, b), max: Math.max(a, b), level, collapsed, hidden });
+    return this;
+  }
+  groupRows(from, to, { level = 1, collapsed = false } = {}) {
+    const a = Math.min(from, to), b = Math.max(from, to);
+    for (let r = a; r <= b; r++) this.#rowOutline.set(r, { level, collapsed });
+    return this;
   }
 
   /**
@@ -306,6 +462,17 @@ export class Worksheet {
     return false;
   }
 
+  // Internal accessors for the writer ------------------------------------
+  get _pane() { return this.#pane; }
+  get _viewFlags() { return this.#view; }
+  get _tabColor() { return this.#tabColor; }
+  get _autoFilter() { return this.#autoFilter; }
+  get _tables() { return this.#tables; }
+  get _validations() { return this.#validations; }
+  get _colOutline() { return this.#colOutline; }
+  _rowOutlineFor(row) { return this.#rowOutline.get(row) ?? null; }
+  get _rowOutlineCount() { return this.#rowOutline.size; }
+
   // --- Column and row properties -----------------------------------------
 
   /**
@@ -443,6 +610,22 @@ export class Worksheet {
 
   /** @internal column properties, for the writer */
   get _columnProps() { return this.#columns; }
+}
+
+function formatValidationValue(type, raw, values) {
+  if (Array.isArray(values)) return undefined;
+  if (type === 'date' && raw instanceof Date) {
+    // Excel wants a serial number for date validation.
+    const epoch = Date.UTC(1899, 11, 30);
+    return String(Math.floor((raw.getTime() - epoch) / 86400000));
+  }
+  if (type === 'date' && typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
+    const d = new Date(raw);
+    const epoch = Date.UTC(1899, 11, 30);
+    return String(Math.floor((d.getTime() - epoch) / 86400000));
+  }
+  if (typeof raw === 'number') return String(raw);
+  return String(raw);
 }
 
 function estimateStringWidth(text) {

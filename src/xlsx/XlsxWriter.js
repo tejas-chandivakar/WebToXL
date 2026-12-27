@@ -7,6 +7,7 @@ import { encodeCell } from '../utils/cellRef.js';
 import { dateToSerial, isDateOnly } from '../utils/date.js';
 import { DATE_FORMAT, DATETIME_FORMAT } from '../format/numFmt.js';
 import { externalUrl } from '../core/Hyperlink.js';
+import { toArgb } from '../format/color.js';
 
 const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -170,6 +171,18 @@ function colsXml(sheet, autoWidths, ctx) {
     }
     columns.set(col, entry);
   }
+  // Outlines may apply to a column that had no other settings.
+  const outlineByCol = new Map();
+  for (const o of sheet._colOutline) {
+    for (let c = o.min; c <= o.max; c++) outlineByCol.set(c, { level: o.level, collapsed: o.collapsed, hidden: o.hidden });
+  }
+  for (const [col, info] of outlineByCol) {
+    const cur = columns.get(col) ?? { col };
+    cur.outlineLevel = info.level;
+    if (info.collapsed) cur.collapsed = true;
+    if (info.hidden) cur.hidden = true;
+    columns.set(col, cur);
+  }
   // Auto-widths for formatted numbers/dates — only where no explicit width.
   for (const [col, width] of autoWidths.entries()) {
     if (!columns.has(col)) columns.set(col, { col, width });
@@ -178,11 +191,13 @@ function colsXml(sheet, autoWidths, ctx) {
   if (columns.size === 0) return '';
   const cols = [...columns.values()]
     .sort((a, b) => a.col - b.col)
-    .map(({ col, width, hidden, style }) => {
+    .map(({ col, width, hidden, style, outlineLevel, collapsed }) => {
       const widthAttr = width !== undefined ? ` width="${Math.min(width, 255)}" customWidth="1"` : ' width="8.43"';
       const hiddenAttr = hidden ? ' hidden="1"' : '';
       const styleAttr = style ? ` style="${style}"` : '';
-      return `<col min="${col}" max="${col}"${widthAttr}${hiddenAttr}${styleAttr}/>`;
+      const outlineAttr = outlineLevel ? ` outlineLevel="${outlineLevel}"` : '';
+      const collapsedAttr = collapsed ? ' collapsed="1"' : '';
+      return `<col min="${col}" max="${col}"${widthAttr}${hiddenAttr}${styleAttr}${outlineAttr}${collapsedAttr}/>`;
     });
   return `<cols>${cols.join('')}</cols>`;
 }
@@ -210,6 +225,103 @@ function hyperlinksXml(sheet, sheetRels) {
   return `<hyperlinks>${items.join('')}</hyperlinks>`;
 }
 
+function paneXml(sheet) {
+  const pane = sheet._pane;
+  if (!pane) return '';
+  const parts = [];
+  if (pane.xSplit) parts.push(`xSplit="${pane.xSplit}"`);
+  if (pane.ySplit) parts.push(`ySplit="${pane.ySplit}"`);
+  if (pane.topLeftCell) parts.push(`topLeftCell="${pane.topLeftCell}"`);
+  parts.push(`activePane="${pane.activePane}"`);
+  parts.push(`state="${pane.type}"`);
+  return `<pane ${parts.join(' ')}/>`;
+}
+
+function sheetViewXml(sheet, isFirst) {
+  const v = sheet._viewFlags;
+  const flags = [];
+  if (!v.showGridLines) flags.push('showGridLines="0"');
+  if (!v.showRowColHeaders) flags.push('showRowColHeaders="0"');
+  if (v.rightToLeft) flags.push('rightToLeft="1"');
+  if (v.zoomScale) flags.push(`zoomScale="${v.zoomScale}"`);
+  if (isFirst) flags.push('tabSelected="1"');
+  flags.push('workbookViewId="0"');
+  const pane = paneXml(sheet);
+  if (!pane) return `<sheetViews><sheetView ${flags.join(' ')}/></sheetViews>`;
+  return `<sheetViews><sheetView ${flags.join(' ')}>${pane}</sheetView></sheetViews>`;
+}
+
+function tabColorXml(sheet) {
+  const color = sheet._tabColor;
+  if (!color) return '';
+  const argb = toArgb(color);
+  if (!argb) return '';
+  return `<sheetPr><tabColor rgb="${argb}"/></sheetPr>`;
+}
+
+function autoFilterXml(sheet) {
+  const ref = sheet._autoFilter;
+  if (!ref) return '';
+  // Tables carry their own autoFilter; a duplicate worksheet-level one on the
+  // same range makes Excel reject the file.
+  for (const t of sheet._tables) {
+    const tRef = `${encodeCell(t.top, t.left)}:${encodeCell(t.bottom, t.right)}`;
+    if (tRef === ref) return '';
+  }
+  return `<autoFilter ref="${ref}"/>`;
+}
+
+function dataValidationsXml(sheet) {
+  const list = sheet._validations;
+  if (!list.length) return '';
+  const items = list.map((v) => {
+    const attrs = [];
+    attrs.push(`type="${v.type}"`);
+    if (v.operator) attrs.push(`operator="${v.operator}"`);
+    if (v.allowBlank) attrs.push('allowBlank="1"');
+    if (v.showDropDown) attrs.push('showDropDown="1"');
+    if (v.showInputMessage) attrs.push('showInputMessage="1"');
+    if (v.showErrorMessage) attrs.push('showErrorMessage="1"');
+    if (v.errorStyle && v.errorStyle !== 'stop') attrs.push(`errorStyle="${v.errorStyle}"`);
+    if (v.promptTitle) attrs.push(`promptTitle="${escapeXml(v.promptTitle)}"`);
+    if (v.prompt) attrs.push(`prompt="${escapeXml(v.prompt)}"`);
+    if (v.errorTitle) attrs.push(`errorTitle="${escapeXml(v.errorTitle)}"`);
+    if (v.error) attrs.push(`error="${escapeXml(v.error)}"`);
+    attrs.push(`sqref="${v.sqref}"`);
+    const f1 = v.formula1 !== undefined ? `<formula1>${escapeXml(v.formula1)}</formula1>` : '';
+    const f2 = v.formula2 !== undefined ? `<formula2>${escapeXml(v.formula2)}</formula2>` : '';
+    return `<dataValidation ${attrs.join(' ')}>${f1}${f2}</dataValidation>`;
+  });
+  return `<dataValidations count="${items.length}">${items.join('')}</dataValidations>`;
+}
+
+function tablePartsXml(tables, sheetRels) {
+  if (!tables.length) return '';
+  const refs = tables.map((t, i) => {
+    const rId = sheetRels.add('table', `../tables/table${t._globalId}.xml`);
+    return `<tablePart r:id="${rId}"/>`;
+  });
+  return `<tableParts count="${refs.length}">${refs.join('')}</tableParts>`;
+}
+
+function tableXml(t) {
+  const ref = `${encodeCell(t.top, t.left)}:${encodeCell(t.bottom, t.right)}`;
+  const cols = t.columnNames.map((name, i) =>
+    `<tableColumn id="${i + 1}" name="${escapeXml(name)}"/>`
+  ).join('');
+  const totalRowAttrs = t.totalRow ? ' totalsRowCount="1"' : ' totalsRowShown="0"';
+  const autoFilterRef = t.totalRow
+    ? `${encodeCell(t.top, t.left)}:${encodeCell(t.bottom - 1, t.right)}`
+    : ref;
+  return XML_HEADER
+    + `<table xmlns="${NS_MAIN}" id="${t._globalId}" name="${escapeXml(t.name)}" displayName="${escapeXml(t.name)}"`
+    + ` ref="${ref}"${totalRowAttrs}>`
+    + `<autoFilter ref="${autoFilterRef}"/>`
+    + `<tableColumns count="${t.columnNames.length}">${cols}</tableColumns>`
+    + `<tableStyleInfo name="${escapeXml(t.style)}" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>`
+    + '</table>';
+}
+
 function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
   const rows = [];
   const widths = new Map();
@@ -229,6 +341,11 @@ function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
     const rowAttrs = [];
     if (props?.height !== undefined) rowAttrs.push(` ht="${props.height}" customHeight="1"`);
     if (props?.hidden) rowAttrs.push(' hidden="1"');
+    const outline = sheet._rowOutlineFor(row);
+    if (outline) {
+      rowAttrs.push(` outlineLevel="${outline.level}"`);
+      if (outline.collapsed) rowAttrs.push(' collapsed="1"');
+    }
     if (props?.style) {
       const s = ctx.styles.styleIndexFor({
         numFmt: props.style.numFmt,
@@ -250,18 +367,24 @@ function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
 
   const hyperlinks = hyperlinksXml(sheet, sheetRels);
   const legacyDrawing = legacyDrawingRId ? `<legacyDrawing r:id="${legacyDrawingRId}"/>` : '';
+  const tables = sheet._tables;
+  const tableParts = tablePartsXml(tables, sheetRels);
 
   return XML_HEADER
     + `<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">`
+    + tabColorXml(sheet)
     + `<dimension ref="${dimension}"/>`
-    + `<sheetViews><sheetView${isFirst ? ' tabSelected="1"' : ''} workbookViewId="0"/></sheetViews>`
+    + sheetViewXml(sheet, isFirst)
     + '<sheetFormatPr defaultRowHeight="15"/>'
     + colsXml(sheet, widths, ctx)
     + (rows.length ? `<sheetData>${rows.join('')}</sheetData>` : '<sheetData/>')
+    + autoFilterXml(sheet)
     + mergeCellsXml(sheet._mergeRefs)
+    + dataValidationsXml(sheet)
     + hyperlinks
     + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
     + legacyDrawing
+    + tableParts
     + '</worksheet>';
 }
 
@@ -279,7 +402,10 @@ function definedNamesXml(entries) {
 
 function workbookXml(sheets, date1904, definedNames) {
   const entries = sheets
-    .map((s, i) => `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
+    .map((s, i) => {
+      const state = s.hidden ? ' state="hidden"' : '';
+      return `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}"${state} r:id="rId${i + 1}"/>`;
+    })
     .join('');
   return XML_HEADER
     + `<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">`
@@ -406,13 +532,16 @@ function rootRelsXml() {
     + '</Relationships>';
 }
 
-function contentTypesXml(sheetCount, commentSheetIndexes) {
+function contentTypesXml(sheetCount, commentSheetIndexes, tableIds) {
   const sheets = [];
   for (let i = 1; i <= sheetCount; i++) {
     sheets.push(`<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${CT}.spreadsheetml.worksheet+xml"/>`);
   }
   const commentParts = commentSheetIndexes
     .map((i) => `<Override PartName="/xl/comments${i + 1}.xml" ContentType="${CT}.spreadsheetml.comments+xml"/>`)
+    .join('');
+  const tableParts = tableIds
+    .map((id) => `<Override PartName="/xl/tables/table${id}.xml" ContentType="${CT}.spreadsheetml.table+xml"/>`)
     .join('');
   const vmlDefault = commentSheetIndexes.length
     ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
@@ -425,6 +554,7 @@ function contentTypesXml(sheetCount, commentSheetIndexes) {
     + `<Override PartName="/xl/workbook.xml" ContentType="${CT}.spreadsheetml.sheet.main+xml"/>`
     + sheets.join('')
     + commentParts
+    + tableParts
     + `<Override PartName="/xl/styles.xml" ContentType="${CT}.spreadsheetml.styles+xml"/>`
     + `<Override PartName="/xl/sharedStrings.xml" ContentType="${CT}.spreadsheetml.sharedStrings+xml"/>`
     + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
@@ -482,6 +612,8 @@ export function writeXlsx(workbook) {
   const vmlParts = new Map();   // sheetIndex (0-based) → vml string
   const commentParts = new Map(); // sheetIndex → comments xml
 
+  const allTables = [];
+
   const sheetParts = sheets.map((sheet, i) => {
     const rels = sheetRelsList[i];
     let legacyRId = null;
@@ -496,11 +628,16 @@ export function writeXlsx(workbook) {
         rels.add('comments', `../comments${i + 1}.xml`);
       }
     }
+    // Tables have workbook-scope ids but per-sheet rels.
+    for (const t of sheet._tables) {
+      t._globalId = allTables.length + 1;
+      allTables.push(t);
+    }
     return worksheetXml(sheet, ctx, i === 0, rels, legacyRId);
   });
 
   const zip = new ZipWriter();
-  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes));
+  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes, allTables.map((t) => t._globalId)));
   zip.add('_rels/.rels', rootRelsXml());
   zip.add('docProps/core.xml', corePropsXml(workbook.properties, now));
   zip.add('docProps/app.xml', appPropsXml(workbook.properties, sheets));
@@ -513,6 +650,7 @@ export function writeXlsx(workbook) {
   });
   for (const [i, xml] of commentParts) zip.add(`xl/comments${i + 1}.xml`, xml);
   for (const [i, xml] of vmlParts) zip.add(`xl/drawings/vmlDrawing${i + 1}.vml`, xml);
+  for (const t of allTables) zip.add(`xl/tables/table${t._globalId}.xml`, tableXml(t));
   zip.add('xl/sharedStrings.xml', ctx.strings.toXml());
   return zip.toUint8Array(now);
 }

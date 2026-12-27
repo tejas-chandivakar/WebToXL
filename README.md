@@ -6,9 +6,10 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 5 of 17** done (core writer, data types, HTML/JSON/CSV input,
-> full CSS → Excel styling, formulas + hyperlinks + notes + defined names).
-> Sheet features, conditional formatting, images and charts are next.
+> Status: **Phase 6 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
+> freeze/split panes, tables, validation, grouping, hidden sheets).
+> Conditional formatting, images and charts are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -233,3 +234,44 @@ ws.setComment('D3', 'Please double-check.\nTax rate?', { author: 'Tejas' });
 
 ### Workbook helpers
 `defineName(name, formula, {sheet, comment, hidden})` · `definedNames`.
+
+## Sheet features and data tools (Phase 6)
+
+```js
+import { Workbook } from 'webtoxl';
+
+const wb = new Workbook();
+const ws = wb.addSheet('Dashboard');
+
+// Freeze panes — header row stays visible while scrolling
+ws.freeze(1, 0);
+
+// View flags
+ws.view({ showGridLines: false, zoomScale: 125, rightToLeft: false });
+
+// Tab color
+ws.tabColor('#FF6600');
+
+// Auto filter (dropdown arrows on header)
+ws.autoFilter('A1:F1');
+
+// Excel Table (ListObject) with auto-filter and styling
+ws.addTable('A1:F21', { name: 'Orders', style: 'TableStyleMedium2' });
+
+// Data validation — dropdown list
+ws.addValidation('E2:E100', { type: 'list', values: ['Low', 'Medium', 'High'] });
+
+// Data validation — numeric range
+ws.addValidation('C2:C100', { type: 'decimal', operator: 'between', formula1: 0, formula2: 100000 });
+
+// Column / row grouping (outlining)
+ws.groupColumns(3, 5, { level: 1, collapsed: true });
+ws.groupRows(10, 20, { level: 1 });
+
+// Hidden sheet
+const backup = wb.addSheet('BackupData');
+backup.hide();
+```
+
+### Worksheet helpers
+`freeze(rows, cols)` · `split(x, y)` · `view(flags)` · `tabColor(css)` · `hide()` · `autoFilter(range)` · `addTable(range, opts)` · `addValidation(sqref, spec)` · `groupColumns(min, max, opts)` · `groupRows(min, max, opts)`.

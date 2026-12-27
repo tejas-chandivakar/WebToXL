@@ -76,14 +76,17 @@ The foundation every later phase builds on.
 - [ ] Threaded conversation comments (deferred — Excel-only feature)
 - [ ] Dynamic arrays (deferred — Excel 365 feature)
 
-## Phase 6: Sheet features and data tools
-- [ ] Freeze / split panes, zoom, gridlines, headings, RTL sheet
-- [ ] Hidden rows / columns / sheets, tab color
-- [ ] Row / column grouping (outline)
-- [ ] Auto filter, sort state
-- [ ] Excel Tables (ListObject) + table styles + total row
-- [ ] Data validation (list, number, date, text length, custom, cascading)
-- [ ] Merged cells API
+## Phase 6: Sheet features and data tools ✅
+- [x] Freeze / split panes, zoom, gridlines, headings, RTL sheet
+- [x] Hidden sheets, tab color
+- [x] Row / column grouping (outline)
+- [x] Auto filter
+- [x] Excel Tables (ListObject) + table styles
+- [x] Data validation (list, whole, decimal, date, text length, custom)
+- [ ] Sort state (deferred)
+- [ ] Hidden rows / columns (deferred — currently via column(n, {hidden:true}))
+- [ ] Table total row formulas (deferred)
+- [ ] Cascading validation (deferred)
 
 ## Phase 7: Conditional formatting
 - [ ] Cell value, text, date, duplicate/unique, top/bottom, average rules

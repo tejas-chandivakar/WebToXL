@@ -166,9 +166,12 @@ function parseSheet(xml, sharedStrings) {
   function emitCell() {
     if (inlineStr) value = inlineStr;
     let v = value;
+    // An empty <v></v> (e.g. a formula saved without its cached result) is no
+    // value at all, not 0 or false. Empty text results stay ''.
+    if (v === '' && cellT !== 'str' && cellT !== 'inlineStr') v = null;
     if (cellT === 's' && v !== null) {
       v = sharedStrings[parseInt(v, 10)] ?? v;
-    } else if (cellT === 'b') {
+    } else if (cellT === 'b' && v !== null) {
       v = v === '1';
     } else if (cellT !== 'str' && cellT !== 'inlineStr' && cellT !== 'e' && v !== null) {
       const n = Number(v);
@@ -414,8 +417,9 @@ export class XlsxReader {
 
   /**
    * Guess the header row in a sheet.
-   * Scans the first ~20 rows for the first row that is mostly non-empty text
-   * and that is not followed by an empty row (gap) immediately after.
+   * Scans the first ~20 rows for the first row that spans at least half the
+   * table's width, is mostly text, and is not followed by an empty row.
+   * One-cell title rows above the header are skipped.
    *
    * @param {string|number} nameOrIndex
    * @returns {number} 1-based row number
@@ -467,7 +471,7 @@ export class XlsxReader {
     // Determine header row.
     let hdrRowNum;
     if (hdrOpt === 'auto') {
-      hdrRowNum = autoDetectHeaderRow(sheet, rangeMinRow, rangeMaxRow);
+      hdrRowNum = autoDetectHeaderRow(sheet, rangeMinRow, rangeMaxRow, rangeMinCol, rangeMaxCol);
     } else {
       hdrRowNum = hdrOpt;
     }
@@ -554,28 +558,39 @@ function colLetter(n) {
 }
 
 /**
- * Heuristic: pick the first row (in the top 20 rows within range) whose cells
- * are mostly non-empty text and that is not followed by a gap.
+ * Heuristic: pick the first row (in the top 20 rows within range) that
+ *  - spans at least half of the table's width (so a one-cell title or
+ *    subtitle line above the header is skipped, gap or no gap),
+ *  - is mostly text, and
+ *  - is not followed by an empty row.
+ * The table's width is the most non-empty cells found in any of the first
+ * 50 rows.
  */
-function autoDetectHeaderRow(sheet, minRow = 1, maxRow = Infinity) {
-  const rows = sheet.rows.filter(r => r.row >= minRow && r.row <= maxRow);
-  const limit = Math.min(rows.length, 20);
-  const rowNums = new Set(rows.map(r => r.row));
+function autoDetectHeaderRow(sheet, minRow = 1, maxRow = Infinity, minCol = 1, maxCol = Infinity) {
+  const filled = (r) => r.cells.filter(c => {
+    if (c.value == null || c.value === '') return false;
+    const p = parseCellRef(c.ref);
+    return !p || (p.col >= minCol && p.col <= maxCol);
+  });
 
+  const rows = sheet.rows
+    .filter(r => r.row >= minRow && r.row <= maxRow)
+    .map(r => ({ row: r.row, cells: filled(r) }))
+    .filter(r => r.cells.length > 0);
+  if (rows.length === 0) return sheet.rows.find(r => r.row >= minRow)?.row ?? minRow;
+
+  const width = Math.max(...rows.slice(0, 50).map(r => r.cells.length));
+  const minWidth = width <= 1 ? 1 : Math.max(2, Math.ceil(width / 2));
+  const filledRows = new Set(rows.map(r => r.row));
+
+  const limit = Math.min(rows.length, 20);
   for (let i = 0; i < limit; i++) {
     const r = rows[i];
-    if (r.cells.length === 0) continue;
-    // Count how many cells are non-empty text.
-    let textCount = 0;
-    for (const c of r.cells) {
-      if (c.value != null && c.value !== '' && typeof c.value === 'string') textCount++;
-    }
-    // "mostly": at least half the cells are non-empty text.
+    if (r.cells.length < minWidth) continue;
+    const textCount = r.cells.filter(c => typeof c.value === 'string').length;
     if (textCount < r.cells.length / 2) continue;
-    // Not followed by a gap — the row immediately after must exist in the data,
-    // or this is the boundary of the range.
-    if (rowNums.has(r.row + 1) || r.row + 1 > maxRow) return r.row;
+    if (filledRows.has(r.row + 1) || r.row + 1 > maxRow) return r.row;
   }
-  // Fallback: first row.
-  return rows.length > 0 ? rows[0].row : minRow;
+  // Fallback: first non-empty row.
+  return rows[0].row;
 }

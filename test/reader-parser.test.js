@@ -104,3 +104,32 @@ test('standard round-trip confirms parser works for all cell types', () => {
   assert.equal(cells[2].value, true);
   assert.ok(cells[3].value instanceof Date || typeof cells[3].value === 'number');
 });
+
+// --- Empty cached values ---
+
+function rawSheetXlsx(sheetData) {
+  const zw = new ZipWriter();
+  zw.add('xl/workbook.xml',
+    '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  zw.add('xl/_rels/workbook.xml.rels',
+    '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml" Type="worksheet"/></Relationships>');
+  zw.add('xl/worksheets/sheet1.xml', `<worksheet><sheetData>${sheetData}</sheetData></worksheet>`);
+  return zw.toUint8Array();
+}
+
+test('formula saved without a cached result reads as null, not 0', () => {
+  const bytes = rawSheetXlsx(
+    '<row r="1">'
+    + '<c r="A1"><f>B1*2</f><v></v></c>'
+    + '<c r="B1" t="b"><f>TRUE()</f><v/></c>'
+    + '<c r="C1" t="str"><f>""</f><v></v></c>'
+    + '<c r="D1"><v>0</v></c>'
+    + '</row>');
+  const [a, b, c, d] = XlsxReader.from(bytes).readSheet(0).rows[0].cells;
+  assert.equal(a.value, null);
+  assert.equal(a.formula, 'B1*2');
+  assert.equal(b.value, null);
+  assert.equal(c.value, '');
+  assert.equal(d.value, 0);
+});

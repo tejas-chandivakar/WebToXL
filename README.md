@@ -6,11 +6,11 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 7 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 8 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
-> conditional formatting with color scales, data bars, icon sets).
-> Images and charts are next.
+> conditional formatting, image embedding).
+> Charts are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -327,3 +327,32 @@ ws.addConditionalFormat('A2:F100', {
 **Rule types:** `cellIs` · `colorScale` · `dataBar` · `iconSet` · `top10` · `aboveAverage` · `duplicateValues` · `uniqueValues` · `containsText` · `notContainsText` · `beginsWith` · `endsWith` · `containsBlanks` · `notContainsBlanks` · `containsErrors` · `notContainsErrors` · `timePeriod` · `expression`.
 
 **Style** accepts `{ font, fill, border, numFmt }` as differential formatting (dxf).
+
+## Images (Phase 8)
+
+```js
+import { readFileSync } from 'node:fs';
+
+// From file
+const logo = readFileSync('logo.png');
+ws.addImage(logo, {
+  from: { row: 1, col: 1 },
+  width: 300,                // pixels
+  height: 100,
+});
+
+// Two-cell anchor (stretches to fill)
+ws.addImage(logo, {
+  from: { row: 5, col: 1 },
+  to: { row: 20, col: 6 },
+});
+
+// JPEG with explicit type
+ws.addImage(jpegBuffer, {
+  type: 'jpeg',
+  from: { row: 1, col: 4 },
+  width: 200, height: 150,
+});
+```
+
+Supports PNG, JPEG and GIF. Type is auto-detected from magic bytes or set with `type`.

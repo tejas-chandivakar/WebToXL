@@ -14,6 +14,9 @@ const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationsh
 const NS_PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const CT = 'application/vnd.openxmlformats-officedocument';
+const NS_DRW_SS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+const NS_DRW = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const EMU_PER_PX = 9525; // 914400 / 96 dpi
 
 class SharedStrings {
   #index = new Map();
@@ -433,7 +436,7 @@ function tableXml(t) {
     + '</table>';
 }
 
-function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
+function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId, drawingRId) {
   const rows = [];
   const widths = new Map();
   let top = Infinity, left = Infinity, bottom = 0, right = 0;
@@ -495,6 +498,7 @@ function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
     + dataValidationsXml(sheet)
     + hyperlinks
     + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
+    + (drawingRId ? `<drawing r:id="${drawingRId}"/>` : '')
     + legacyDrawing
     + tableParts
     + '</worksheet>';
@@ -644,7 +648,54 @@ function rootRelsXml() {
     + '</Relationships>';
 }
 
-function contentTypesXml(sheetCount, commentSheetIndexes, tableIds) {
+function drawingXml(images, drawingRels) {
+  const anchors = images.map((img, idx) => {
+    const rId = drawingRels.rIdFor(idx);
+    if (img.to) {
+      return '<xdr:twoCellAnchor>'
+        + `<xdr:from><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
+        + `<xdr:to><xdr:col>${img.to.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.to.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>`
+        + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${idx + 2}" name="Image ${idx + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
+        + `<xdr:blipFill><a:blip xmlns:r="${NS_REL}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
+        + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+        + '<xdr:clientData/></xdr:twoCellAnchor>';
+    }
+    const cx = (img.width ?? 200) * EMU_PER_PX;
+    const cy = (img.height ?? 200) * EMU_PER_PX;
+    return '<xdr:twoCellAnchor editAs="oneCell">'
+      + `<xdr:from><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>`
+      + `<xdr:to><xdr:col>${img.from.col - 1}</xdr:col><xdr:colOff>${cx}</xdr:colOff><xdr:row>${img.from.row - 1}</xdr:row><xdr:rowOff>${cy}</xdr:rowOff></xdr:to>`
+      + `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${idx + 2}" name="Image ${idx + 1}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`
+      + `<xdr:blipFill><a:blip xmlns:r="${NS_REL}" r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`
+      + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic>'
+      + '<xdr:clientData/></xdr:twoCellAnchor>';
+  });
+  return XML_HEADER
+    + `<xdr:wsDr xmlns:xdr="${NS_DRW_SS}" xmlns:a="${NS_DRW}">`
+    + anchors.join('')
+    + '</xdr:wsDr>';
+}
+
+class DrawingRelsCorrected {
+  #items = [];
+  constructor(sheetImages) {
+    for (let j = 0; j < sheetImages.length; j++) {
+      const gi = sheetImages[j]._globalIndex;
+      const ext = sheetImages[j].extension;
+      this.#items.push({ rId: `rId${j + 1}`, target: `../media/image${gi + 1}.${ext}` });
+    }
+  }
+  rIdFor(localIndex) { return this.#items[localIndex]?.rId; }
+  toXml() {
+    const rels = this.#items.map(({ rId, target }) =>
+      `<Relationship Id="${rId}" Type="${REL_TYPE}/image" Target="${target}"/>`
+    ).join('');
+    return XML_HEADER
+      + `<Relationships xmlns="${NS_PKG_REL}">${rels}</Relationships>`;
+  }
+}
+
+function contentTypesXml(sheetCount, commentSheetIndexes, tableIds, drawingSheetIndexes, imageExtensions) {
   const sheets = [];
   for (let i = 1; i <= sheetCount; i++) {
     sheets.push(`<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${CT}.spreadsheetml.worksheet+xml"/>`);
@@ -655,18 +706,27 @@ function contentTypesXml(sheetCount, commentSheetIndexes, tableIds) {
   const tableParts = tableIds
     .map((id) => `<Override PartName="/xl/tables/table${id}.xml" ContentType="${CT}.spreadsheetml.table+xml"/>`)
     .join('');
+  const drawingParts = drawingSheetIndexes
+    .map((i) => `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="${CT}.drawing+xml"/>`)
+    .join('');
   const vmlDefault = commentSheetIndexes.length
     ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
     : '';
+  const imgMime = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif' };
+  const imgDefaults = [...new Set(imageExtensions)].map((ext) =>
+    `<Default Extension="${ext}" ContentType="${imgMime[ext] ?? 'image/png'}"/>`
+  ).join('');
   return XML_HEADER
     + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
     + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     + '<Default Extension="xml" ContentType="application/xml"/>'
     + vmlDefault
+    + imgDefaults
     + `<Override PartName="/xl/workbook.xml" ContentType="${CT}.spreadsheetml.sheet.main+xml"/>`
     + sheets.join('')
     + commentParts
     + tableParts
+    + drawingParts
     + `<Override PartName="/xl/styles.xml" ContentType="${CT}.spreadsheetml.styles+xml"/>`
     + `<Override PartName="/xl/sharedStrings.xml" ContentType="${CT}.spreadsheetml.sharedStrings+xml"/>`
     + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
@@ -725,10 +785,16 @@ export function writeXlsx(workbook) {
   const commentParts = new Map(); // sheetIndex → comments xml
 
   const allTables = [];
+  const drawingSheetIndexes = [];
+  const drawingParts = new Map();
+  const drawingRelParts = new Map();
+  const allImages = []; // { buffer, extension, globalIndex }
+  const imageExtensions = [];
 
   const sheetParts = sheets.map((sheet, i) => {
     const rels = sheetRelsList[i];
     let legacyRId = null;
+    let drawRId = null;
     if (sheet._hasComments) {
       const vml = vmlDrawingXml(sheet);
       const cx = commentsXml(sheet);
@@ -745,11 +811,26 @@ export function writeXlsx(workbook) {
       t._globalId = allTables.length + 1;
       allTables.push(t);
     }
-    return worksheetXml(sheet, ctx, i === 0, rels, legacyRId);
+    // Images / drawings
+    if (sheet._images.length) {
+      drawingSheetIndexes.push(i);
+      const sheetImages = sheet._images.map((img) => {
+        const gi = allImages.length;
+        allImages.push({ buffer: img.buffer, extension: img.extension, globalIndex: gi });
+        imageExtensions.push(img.extension);
+        return { ...img, _globalIndex: gi };
+      });
+      // DrawingRels maps per-drawing image index → global media path
+      const dRelsCorrected = new DrawingRelsCorrected(sheetImages);
+      drawingParts.set(i, drawingXml(sheetImages, dRelsCorrected));
+      drawingRelParts.set(i, dRelsCorrected.toXml());
+      drawRId = rels.add('drawing', `../drawings/drawing${i + 1}.xml`);
+    }
+    return worksheetXml(sheet, ctx, i === 0, rels, legacyRId, drawRId);
   });
 
   const zip = new ZipWriter();
-  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes, allTables.map((t) => t._globalId)));
+  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes, allTables.map((t) => t._globalId), drawingSheetIndexes, imageExtensions));
   zip.add('_rels/.rels', rootRelsXml());
   zip.add('docProps/core.xml', corePropsXml(workbook.properties, now));
   zip.add('docProps/app.xml', appPropsXml(workbook.properties, sheets));
@@ -763,6 +844,11 @@ export function writeXlsx(workbook) {
   for (const [i, xml] of commentParts) zip.add(`xl/comments${i + 1}.xml`, xml);
   for (const [i, xml] of vmlParts) zip.add(`xl/drawings/vmlDrawing${i + 1}.vml`, xml);
   for (const t of allTables) zip.add(`xl/tables/table${t._globalId}.xml`, tableXml(t));
+  for (const [i, xml] of drawingParts) {
+    zip.add(`xl/drawings/drawing${i + 1}.xml`, xml);
+    zip.add(`xl/drawings/_rels/drawing${i + 1}.xml.rels`, drawingRelParts.get(i));
+  }
+  for (const img of allImages) zip.add(`xl/media/image${img.globalIndex + 1}.${img.extension}`, img.buffer);
   zip.add('xl/sharedStrings.xml', ctx.strings.toXml());
   return zip.toUint8Array(now);
 }

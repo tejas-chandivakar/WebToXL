@@ -104,11 +104,14 @@ The foundation every later phase builds on.
 - [x] Differential formatting (dxf) in styles.xml — font, fill, border, numFmt
 - [ ] *(deferred)* stopIfTrue flag, extLst data-bar extensions
 
-## Phase 8: Images and drawings
-- [ ] PNG / JPEG / GIF, SVG and WebP → PNG
-- [ ] One-cell / two-cell / absolute anchors, image in cell
-- [ ] Shapes, text boxes, background image, watermark
-- [ ] Canvas / SVG capture, QR code / barcode
+## Phase 8: Images and drawings ✅
+- [x] PNG / JPEG / GIF embedding (magic-byte detection or explicit type)
+- [x] One-cell anchor (position + pixel dimensions → EMU)
+- [x] Two-cell anchor (from/to cell pairs)
+- [x] Drawing XML (`xl/drawings/drawingN.xml`) with relationships
+- [x] Media storage (`xl/media/imageN.ext`) with content types
+- [x] Multiple images per sheet, images across multiple sheets
+- [ ] *(deferred)* SVG / WebP → PNG conversion, absolute anchors, shapes, text boxes, background image, watermark, canvas/SVG capture, QR code / barcode
 
 ## Phase 9: Charts
 - [ ] Column, bar, line, pie, doughnut, area, scatter, bubble, radar

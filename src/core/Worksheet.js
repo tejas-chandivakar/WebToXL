@@ -8,6 +8,13 @@ import { normalizeFill, normalizeFont, normalizeBorder, normalizeAlignment, merg
 
 const FORBIDDEN_NAME_CHARS = /[\[\]:*?/\\]/;
 
+function detectImageType(buf) {
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'png';
+  if (buf[0] === 0xFF && buf[1] === 0xD8) return 'jpeg';
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'gif';
+  return null;
+}
+
 function resolveColumn(c) {
   if (typeof c === 'number') return c;
   if (typeof c === 'string') return lettersToColumn(c);
@@ -52,6 +59,8 @@ export class Worksheet {
   #validations = [];
   /** @type {Array} conditional formatting rules */
   #cfRules = [];
+  /** @type {Array<{buffer:Uint8Array,extension:string,from:{row:number,col:number},to?:{row:number,col:number},width?:number,height?:number}>} */
+  #images = [];
   /** @type {Array<{min:number,max:number,level:number,collapsed?:boolean,hidden?:boolean}>} */
   #colOutline = [];
   /** @type {Map<number, {level:number,collapsed?:boolean}>} */
@@ -201,6 +210,23 @@ export class Worksheet {
    */
   addConditionalFormat(sqref, spec = {}) {
     this.#cfRules.push({ sqref: String(sqref), ...spec });
+    return this;
+  }
+
+  /**
+   * Adds an image to the worksheet.
+   *   addImage(pngBuffer, { from: { row: 2, col: 1 }, width: 300, height: 200 })
+   *   addImage(jpegBuffer, { type: 'jpeg', from: { row: 1, col: 3 }, to: { row: 10, col: 6 } })
+   */
+  addImage(buffer, options = {}) {
+    const buf = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    const ext = options.type ?? detectImageType(buf);
+    if (!ext) throw new TypeError('Cannot detect image type; specify options.type');
+    const from = options.from ?? { row: 1, col: 1 };
+    const img = { buffer: buf, extension: ext, from };
+    if (options.to) img.to = options.to;
+    else { img.width = options.width ?? 200; img.height = options.height ?? 200; }
+    this.#images.push(img);
     return this;
   }
 
@@ -486,6 +512,7 @@ export class Worksheet {
   get _tables() { return this.#tables; }
   get _validations() { return this.#validations; }
   get _cfRules() { return this.#cfRules; }
+  get _images() { return this.#images; }
   get _colOutline() { return this.#colOutline; }
   _rowOutlineFor(row) { return this.#rowOutline.get(row) ?? null; }
   get _rowOutlineCount() { return this.#rowOutline.size; }

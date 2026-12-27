@@ -691,16 +691,47 @@ export class Worksheet {
     const min = opts.min ?? 4;
     const max = opts.max ?? 80;
     let width = min;
-    for (const row of this.#rows.values()) {
+    for (const [rowIdx, row] of this.#rows) {
       const cell = row.get(n);
       if (!cell || cell.isEmpty) continue;
+      if (this.#isMergedSecondary(rowIdx, n)) continue;
+      const span = this.#mergeSpanCols(rowIdx, n);
       const v = cell.value;
-      const text = v instanceof Date ? (cell.numFmt ?? '2026-01-01').length : String(v);
-      const len = typeof text === 'number' ? text : estimateStringWidth(String(text));
+      let text;
+      if (v instanceof Date) {
+        text = (cell.numFmt ?? '2026-01-01').length;
+      } else if (typeof v === 'number' && cell.numFmt) {
+        text = formatNumberForWidth(v, cell.numFmt);
+      } else {
+        text = String(v);
+      }
+      let len = typeof text === 'number' ? text : estimateStringWidth(String(text));
+      const fontSize = cell._style?.font?.size;
+      if (fontSize && fontSize > 11) len *= fontSize / 11;
+      if (cell._style?.font?.bold) len *= 1.07;
+      if (span > 1) len = len / span;
       if (len > width) width = len;
     }
-    this.column(n, { width: Math.min(width + 1.5, max) });
+    this.column(n, { width: Math.min(width + 2, max) });
     return this;
+  }
+
+  #isMergedSecondary(row, col) {
+    for (const m of this.#merges) {
+      if (row >= m.top && row <= m.bottom && col >= m.left && col <= m.right) {
+        return !(row === m.top && col === m.left);
+      }
+    }
+    return false;
+  }
+
+  #mergeSpanCols(row, col) {
+    for (const m of this.#merges) {
+      if (row >= m.top && row <= m.bottom && col >= m.left && col <= m.right) {
+        return m.right - m.left + 1;
+      }
+    }
+    return 1;
   }
 
   /** Auto-fits every used column. */
@@ -771,10 +802,25 @@ function formatValidationValue(type, raw, values) {
 }
 
 function estimateStringWidth(text) {
-  // Rough Calibri-11 character width in Excel's column units.
   let w = 0;
   for (const ch of text) w += /[^\x00-\xff]/.test(ch) ? 1.8 : /[WMwm]/.test(ch) ? 1.4 : 1;
   return w;
+}
+
+function formatNumberForWidth(value, fmt) {
+  if (fmt.includes('#') || fmt.includes('0')) {
+    const decimals = (fmt.match(/\.(0+|#+)/) || ['', ''])[1].length;
+    let s = value.toFixed(decimals);
+    if (fmt.includes(',') || fmt.includes('#,##')) {
+      const [int, dec] = s.split('.');
+      s = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (dec ? '.' + dec : '');
+    }
+    if (fmt.includes('%')) s += '%';
+    if (fmt.includes('$') || fmt.includes('"$"')) s = '$' + s;
+    return s;
+  }
+  if (fmt.includes('%')) return (value * 100).toFixed(0) + '%';
+  return String(value);
 }
 
 function expandStylePart(spec) {

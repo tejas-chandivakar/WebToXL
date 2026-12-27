@@ -102,6 +102,15 @@ export function writeTableToSheet(ws, table, options = {}) {
   for (const m of table.merges) {
     ws.merge(r0 + m.top + 1, c0 + m.left + 1, r0 + m.bottom + 1, c0 + m.right + 1);
   }
+
+  if (opt.autoFit !== false) {
+    const explicitCols = new Set();
+    if (table.colWidths) for (const [ci] of table.colWidths) explicitCols.add(c0 + ci + 1);
+    for (let c = 1; c <= table.colCount; c++) {
+      if (!explicitCols.has(c0 + c)) ws.autoFitColumn(c0 + c);
+    }
+  }
+
   return { rows: table.rowCount, cols: table.colCount };
 }
 

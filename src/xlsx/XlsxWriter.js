@@ -6,6 +6,7 @@ import { StyleRegistry } from './StyleRegistry.js';
 import { encodeCell } from '../utils/cellRef.js';
 import { dateToSerial, isDateOnly } from '../utils/date.js';
 import { DATE_FORMAT, DATETIME_FORMAT } from '../format/numFmt.js';
+import { externalUrl } from '../core/Hyperlink.js';
 
 const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -39,10 +40,23 @@ class SharedStrings {
  * Writes one <c> element. Returns { xml, width } where width is an estimate of
  * the column width the formatted value needs (0 when General is fine).
  */
+function formulaXml(f) {
+  if (!f) return '';
+  const expr = escapeXml(f.expression);
+  if (f.type === 'shared') {
+    const refAttr = f.ref ? ` ref="${f.ref}"` : '';
+    if (!expr) return `<f t="shared"${refAttr} si="${f.si}"/>`;
+    return `<f t="shared"${refAttr} si="${f.si}">${expr}</f>`;
+  }
+  if (f.type === 'array') return `<f t="array" ref="${f.ref ?? ''}">${expr}</f>`;
+  if (f.type === 'dataTable') return `<f t="dataTable" ref="${f.ref ?? ''}">${expr}</f>`;
+  return `<f>${expr}</f>`;
+}
+
 function cellXml(cell, ctx) {
-  const { type, value } = cell._data;
   const ref = encodeCell(cell.row, cell.col);
   const style = cell._style;
+  const formula = cell._formula;
   const styleAttr = (fmt) => {
     const s = ctx.styles.styleIndexFor({
       numFmt: fmt,
@@ -53,6 +67,34 @@ function cellXml(cell, ctx) {
     });
     return s ? ` s="${s}"` : '';
   };
+
+  // Formula cell: shape depends on the cached result (if any).
+  if (formula) {
+    const fXml = formulaXml(formula);
+    const data = cell._data;
+    if (!data) return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)}>${fXml}</c>`, width: 0 };
+    switch (data.type) {
+      case 'number':
+        return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)}>${fXml}<v>${data.value}</v></c>`, width: estimateNumberWidth(data.value, cell.numFmt) };
+      case 'string':
+        return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="str">${fXml}<v>${escapeXml(data.value)}</v></c>`, width: 0 };
+      case 'boolean':
+        return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="b">${fXml}<v>${data.value ? 1 : 0}</v></c>`, width: 0 };
+      case 'error':
+        return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="e">${fXml}<v>${escapeXml(data.value)}</v></c>`, width: 0 };
+      case 'date': {
+        const serial = dateToSerial(data.value, { date1904: ctx.date1904 });
+        const fmt = cell.numFmt ?? DATETIME_FORMAT;
+        return { xml: `<c r="${ref}"${styleAttr(fmt)}>${fXml}<v>${serial ?? ''}</v></c>`, width: estimateDateWidth(fmt, false) };
+      }
+      default:
+        return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)}>${fXml}</c>`, width: 0 };
+    }
+  }
+
+  const data = cell._data;
+  if (!data) return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)}/>`, width: 0 };
+  const { type, value } = data;
   switch (type) {
     case 'string':
       return { xml: `<c r="${ref}"${styleAttr(cell.numFmt)} t="s"><v>${ctx.strings.add(value)}</v></c>`, width: 0 };
@@ -65,7 +107,6 @@ function cellXml(cell, ctx) {
     case 'date': {
       const serial = dateToSerial(value, { date1904: ctx.date1904 });
       if (serial === null) {
-        // Outside Excel's range: keep it readable as text.
         return { xml: `<c r="${ref}" t="s"><v>${ctx.strings.add(value.toISOString())}</v></c>`, width: 0 };
       }
       const dateOnly = isDateOnly(value);
@@ -151,7 +192,25 @@ function mergeCellsXml(refs) {
   return `<mergeCells count="${refs.length}">${refs.map((r) => `<mergeCell ref="${r}"/>`).join('')}</mergeCells>`;
 }
 
-function worksheetXml(sheet, ctx, isFirst) {
+function hyperlinksXml(sheet, sheetRels) {
+  const items = [];
+  for (const cell of sheet._links()) {
+    const link = cell._link;
+    const ref = encodeCell(cell.row, cell.col);
+    const tooltip = link.tooltip ? ` tooltip="${escapeXml(link.tooltip)}"` : '';
+    const display = link.display ? ` display="${escapeXml(link.display)}"` : '';
+    if (link.isExternal) {
+      const rId = sheetRels.add('hyperlink', externalUrl(link.target), 'External');
+      items.push(`<hyperlink ref="${ref}" r:id="${rId}"${tooltip}${display}/>`);
+    } else {
+      items.push(`<hyperlink ref="${ref}" location="${escapeXml(link.target)}"${tooltip}${display}/>`);
+    }
+  }
+  if (!items.length) return '';
+  return `<hyperlinks>${items.join('')}</hyperlinks>`;
+}
+
+function worksheetXml(sheet, ctx, isFirst, sheetRels, legacyDrawingRId) {
   const rows = [];
   const widths = new Map();
   let top = Infinity, left = Infinity, bottom = 0, right = 0;
@@ -189,6 +248,9 @@ function worksheetXml(sheet, ctx, isFirst) {
       ? encodeCell(top, left)
       : `${encodeCell(top, left)}:${encodeCell(bottom, right)}`;
 
+  const hyperlinks = hyperlinksXml(sheet, sheetRels);
+  const legacyDrawing = legacyDrawingRId ? `<legacyDrawing r:id="${legacyDrawingRId}"/>` : '';
+
   return XML_HEADER
     + `<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}">`
     + `<dimension ref="${dimension}"/>`
@@ -197,11 +259,25 @@ function worksheetXml(sheet, ctx, isFirst) {
     + colsXml(sheet, widths, ctx)
     + (rows.length ? `<sheetData>${rows.join('')}</sheetData>` : '<sheetData/>')
     + mergeCellsXml(sheet._mergeRefs)
+    + hyperlinks
     + '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>'
+    + legacyDrawing
     + '</worksheet>';
 }
 
-function workbookXml(sheets, date1904) {
+function definedNamesXml(entries) {
+  if (!entries.length) return '';
+  const xml = entries.map((e) => {
+    const attrs = [`name="${escapeXml(e.name)}"`];
+    if (e.localSheetId !== undefined) attrs.push(`localSheetId="${e.localSheetId}"`);
+    if (e.hidden) attrs.push('hidden="1"');
+    if (e.comment) attrs.push(`comment="${escapeXml(e.comment)}"`);
+    return `<definedName ${attrs.join(' ')}>${escapeXml(e.formula)}</definedName>`;
+  }).join('');
+  return `<definedNames>${xml}</definedNames>`;
+}
+
+function workbookXml(sheets, date1904, definedNames) {
   const entries = sheets
     .map((s, i) => `<sheet name="${escapeXml(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
     .join('');
@@ -210,6 +286,7 @@ function workbookXml(sheets, date1904) {
     + (date1904 ? '<workbookPr date1904="1"/>' : '')
     + '<bookViews><workbookView activeTab="0"/></bookViews>'
     + `<sheets>${entries}</sheets>`
+    + definedNamesXml(definedNames)
     + '<calcPr calcId="191029"/>'
     + '</workbook>';
 }
@@ -224,6 +301,102 @@ function workbookRelsXml(sheetCount) {
   return `${XML_HEADER}<Relationships xmlns="${NS_PKG_REL}">${rels.join('')}</Relationships>`;
 }
 
+/** Collects relationships for a single worksheet part. */
+class SheetRels {
+  #rels = [];
+  #counter = 0;
+
+  /** Returns the generated rId. */
+  add(kind, target, targetMode) {
+    const rId = `rId${++this.#counter}`;
+    this.#rels.push({ rId, kind, target, targetMode });
+    return rId;
+  }
+
+  isEmpty() { return this.#rels.length === 0; }
+
+  toXml() {
+    const items = this.#rels.map((r) => {
+      const type = `${REL_TYPE}/${r.kind}`;
+      const mode = r.targetMode ? ` TargetMode="${r.targetMode}"` : '';
+      return `<Relationship Id="${r.rId}" Type="${type}" Target="${escapeXml(r.target)}"${mode}/>`;
+    }).join('');
+    return `${XML_HEADER}<Relationships xmlns="${NS_PKG_REL}">${items}</Relationships>`;
+  }
+}
+
+function commentsXml(sheet) {
+  const authors = [];
+  const authorIndex = new Map();
+  const items = [];
+  for (const cell of sheet._comments()) {
+    const c = cell._comment;
+    let aId = authorIndex.get(c.author);
+    if (aId === undefined) {
+      aId = authors.length;
+      authors.push(c.author);
+      authorIndex.set(c.author, aId);
+    }
+    const ref = encodeCell(cell.row, cell.col);
+    const lines = c.text.split(/\r?\n/);
+    const authorLine = c.showAuthor ? `<r><rPr><b/><sz val="9"/><color indexed="81"/><rFont val="Tahoma"/><family val="2"/></rPr>${textElement(c.author + ':\n')}</r>` : '';
+    const body = lines.map((line, i) => {
+      const prefix = i === 0 ? '' : '\n';
+      return `<r><rPr><sz val="9"/><color indexed="81"/><rFont val="Tahoma"/><family val="2"/></rPr>${textElement(prefix + line)}</r>`;
+    }).join('');
+    items.push(`<comment ref="${ref}" authorId="${aId}"><text>${authorLine}${body}</text></comment>`);
+  }
+  if (!items.length) return null;
+  return XML_HEADER
+    + `<comments xmlns="${NS_MAIN}">`
+    + `<authors>${authors.map((a) => `<author>${escapeXml(a)}</author>`).join('')}</authors>`
+    + `<commentList>${items.join('')}</commentList>`
+    + '</comments>';
+}
+
+function vmlDrawingXml(sheet) {
+  // One <v:shape> per comment; attached via <x:ClientData ObjectType="Note"/>.
+  // Each shape points to its anchor row/column with <x:Anchor>.
+  const shapes = [];
+  let shapeId = 1025;
+  for (const cell of sheet._comments()) {
+    const c = cell._comment;
+    const row0 = cell.row - 1;
+    const col0 = cell.col - 1;  // 0-based for VML/ClientData
+    const widthPt = c.width;
+    const heightPt = c.height;
+    // Anchor: {startCol, startDx, startRow, startDy, endCol, endDx, endRow, endDy}
+    // (dx/dy are in 1024ths of the cell). A typical note starts just right of
+    // its anchor cell and spans a few rows/cols.
+    const endCol = col0 + 2;
+    const endRow = row0 + Math.max(3, Math.ceil(heightPt / 20));
+    const anchor = `${col0 + 1}, 15, ${row0}, 10, ${endCol + 1}, 31, ${endRow}, 4`;
+    const fill = (c.fill || '#FFFFE1').toLowerCase();
+    shapes.push(
+      `<v:shape id="_x0000_s${shapeId++}" type="#_x0000_t202" fillcolor="${fill}"`
+      + ' o:insetmode="auto"'
+      + ` style="position:absolute;margin-left:59.25pt;margin-top:1.5pt;width:${widthPt}pt;height:${heightPt}pt;z-index:1;visibility:${c.visible ? 'visible' : 'hidden'}">`
+      + `<v:fill color2="${fill}"/><v:shadow color="#000000" obscured="t"/><v:path o:connecttype="none"/>`
+      + '<v:textbox style="mso-direction-alt:auto"><div style="text-align:left"/></v:textbox>'
+      + `<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${anchor}</x:Anchor>`
+      + `<x:AutoFill>False</x:AutoFill><x:Row>${row0}</x:Row><x:Column>${col0}</x:Column>`
+      + (c.visible ? '<x:Visible/>' : '')
+      + '</x:ClientData>'
+      + '</v:shape>'
+    );
+  }
+  if (!shapes.length) return null;
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+    + '<xml xmlns:v="urn:schemas-microsoft-com:vml"'
+    + ' xmlns:o="urn:schemas-microsoft-com:office:office"'
+    + ' xmlns:x="urn:schemas-microsoft-com:office:excel">'
+    + '<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
+    + '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">'
+    + '<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>'
+    + shapes.join('')
+    + '</xml>';
+}
+
 function rootRelsXml() {
   return XML_HEADER
     + `<Relationships xmlns="${NS_PKG_REL}">`
@@ -233,17 +406,25 @@ function rootRelsXml() {
     + '</Relationships>';
 }
 
-function contentTypesXml(sheetCount) {
+function contentTypesXml(sheetCount, commentSheetIndexes) {
   const sheets = [];
   for (let i = 1; i <= sheetCount; i++) {
     sheets.push(`<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${CT}.spreadsheetml.worksheet+xml"/>`);
   }
+  const commentParts = commentSheetIndexes
+    .map((i) => `<Override PartName="/xl/comments${i + 1}.xml" ContentType="${CT}.spreadsheetml.comments+xml"/>`)
+    .join('');
+  const vmlDefault = commentSheetIndexes.length
+    ? '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
+    : '';
   return XML_HEADER
     + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
     + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     + '<Default Extension="xml" ContentType="application/xml"/>'
+    + vmlDefault
     + `<Override PartName="/xl/workbook.xml" ContentType="${CT}.spreadsheetml.sheet.main+xml"/>`
     + sheets.join('')
+    + commentParts
     + `<Override PartName="/xl/styles.xml" ContentType="${CT}.spreadsheetml.styles+xml"/>`
     + `<Override PartName="/xl/sharedStrings.xml" ContentType="${CT}.spreadsheetml.sharedStrings+xml"/>`
     + '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>'
@@ -295,20 +476,45 @@ export function writeXlsx(workbook) {
   const now = new Date();
   const ctx = { strings: new SharedStrings(), styles: new StyleRegistry(), date1904: workbook.date1904 };
 
-  // Worksheets first: they fill the shared-string and style tables.
-  const sheetParts = sheets.map((sheet, i) => worksheetXml(sheet, ctx, i === 0));
+  // Build per-sheet relationships and parts first (fills shared strings + styles).
+  const sheetRelsList = sheets.map(() => new SheetRels());
+  const commentSheetIndexes = [];
+  const vmlParts = new Map();   // sheetIndex (0-based) → vml string
+  const commentParts = new Map(); // sheetIndex → comments xml
+
+  const sheetParts = sheets.map((sheet, i) => {
+    const rels = sheetRelsList[i];
+    let legacyRId = null;
+    if (sheet._hasComments) {
+      const vml = vmlDrawingXml(sheet);
+      const cx = commentsXml(sheet);
+      if (vml && cx) {
+        commentSheetIndexes.push(i);
+        commentParts.set(i, cx);
+        vmlParts.set(i, vml);
+        legacyRId = rels.add('vmlDrawing', `../drawings/vmlDrawing${i + 1}.vml`);
+        rels.add('comments', `../comments${i + 1}.xml`);
+      }
+    }
+    return worksheetXml(sheet, ctx, i === 0, rels, legacyRId);
+  });
 
   const zip = new ZipWriter();
-  zip.add('[Content_Types].xml', contentTypesXml(sheets.length));
+  zip.add('[Content_Types].xml', contentTypesXml(sheets.length, commentSheetIndexes));
   zip.add('_rels/.rels', rootRelsXml());
   zip.add('docProps/core.xml', corePropsXml(workbook.properties, now));
   zip.add('docProps/app.xml', appPropsXml(workbook.properties, sheets));
-  zip.add('xl/workbook.xml', workbookXml(sheets, workbook.date1904));
+  zip.add('xl/workbook.xml', workbookXml(sheets, workbook.date1904, workbook.definedNames));
   zip.add('xl/_rels/workbook.xml.rels', workbookRelsXml(sheets.length));
   zip.add('xl/styles.xml', ctx.styles.toXml());
   sheetParts.forEach((xml, i) => zip.add(`xl/worksheets/sheet${i + 1}.xml`, xml));
+  sheetRelsList.forEach((rels, i) => {
+    if (!rels.isEmpty()) zip.add(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, rels.toXml());
+  });
+  for (const [i, xml] of commentParts) zip.add(`xl/comments${i + 1}.xml`, xml);
+  for (const [i, xml] of vmlParts) zip.add(`xl/drawings/vmlDrawing${i + 1}.vml`, xml);
   zip.add('xl/sharedStrings.xml', ctx.strings.toXml());
   return zip.toUint8Array(now);
 }
 
-export const _internal = { worksheetXml, SharedStrings, estimateNumberWidth };
+export const _internal = { worksheetXml, SharedStrings, estimateNumberWidth, SheetRels };

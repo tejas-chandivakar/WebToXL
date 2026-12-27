@@ -66,13 +66,15 @@ The foundation every later phase builds on.
 - [x] Named cell styles (`wb.getStyle('Good')`), banded rows
 - [ ] CSS gradient fills (deferred)
 
-## Phase 5: Formulas, links and comments
-- [ ] Formulas with cached values
-- [ ] Relative / absolute / cross-sheet references
-- [ ] Shared formulas, array formulas, dynamic arrays
-- [ ] Defined names (named ranges)
-- [ ] Hyperlinks: URL, mailto, internal cell, file
-- [ ] Notes (legacy comments) and threaded comments
+## Phase 5: Formulas, links and comments ✅
+- [x] Formulas with cached values
+- [x] Relative / absolute / cross-sheet references
+- [x] Shared formulas, array formulas
+- [x] Defined names (named ranges, workbook & worksheet scope)
+- [x] Hyperlinks: URL, mailto, tel, file, internal cell, defined name
+- [x] Notes (legacy comments) with authors, multi-line text
+- [ ] Threaded conversation comments (deferred — Excel-only feature)
+- [ ] Dynamic arrays (deferred — Excel 365 feature)
 
 ## Phase 6: Sheet features and data tools
 - [ ] Freeze / split panes, zoom, gridlines, headings, RTL sheet

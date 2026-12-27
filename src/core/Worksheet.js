@@ -1,4 +1,7 @@
 import { Cell } from './Cell.js';
+import { Formula } from './Formula.js';
+import { Hyperlink } from './Hyperlink.js';
+import { Comment } from './Comment.js';
 import { decodeCell, encodeCell, lettersToColumn, MAX_ROWS, MAX_COLS } from '../utils/cellRef.js';
 import { detectType } from '../format/detect.js';
 import { normalizeFill, normalizeFont, normalizeBorder, normalizeAlignment, mergeStyle } from '../format/style.js';
@@ -202,10 +205,105 @@ export class Worksheet {
     const rowNumbers = [...this.#rows.keys()].sort((a, b) => a - b);
     for (const r of rowNumbers) {
       const cells = [...this.#rows.get(r).values()]
-        .filter((cell) => !cell.isEmpty)
+        .filter((cell) => !cell.isEmptyForWriter)
         .sort((a, b) => a.col - b.col);
       if (cells.length) yield { row: r, cells, props: this.#rowProps.get(r) ?? null };
     }
+  }
+
+  // --- Formulas, links and comments --------------------------------------
+
+  /**
+   * Sets a formula.
+   *   ws.setFormula('C1', 'SUM(A1:B1)', 0)
+   *   ws.setFormula('C1', new Formula('AVERAGE(A1:B1)', 0, { type:'array', ref:'C1:C3' }))
+   */
+  setFormula(ref, expression, result) {
+    const cell = this.cell(ref);
+    cell.formula = expression instanceof Formula ? expression : new Formula(expression, result);
+    return this;
+  }
+
+  /** Writes a shared formula across a range, anchored at the top-left cell. */
+  sharedFormula(range, expression, resultsByOffset = {}) {
+    const [a, b] = range.split(':');
+    if (!b) throw new RangeError(`sharedFormula needs a range like "A1:A10" (got "${range}")`);
+    const si = this.workbook._nextSharedFormulaId();
+    const tl = decodeCell(a);
+    const br = decodeCell(b);
+    const top = Math.min(tl.row, br.row);
+    const bottom = Math.max(tl.row, br.row);
+    const left = Math.min(tl.col, br.col);
+    const right = Math.max(tl.col, br.col);
+    for (let r = top; r <= bottom; r++) {
+      for (let c = left; c <= right; c++) {
+        const cell = this.cell(r, c);
+        const idx = `${r - top},${c - left}`;
+        const result = resultsByOffset[idx] ?? resultsByOffset[`${r},${c}`] ?? null;
+        if (r === top && c === left) {
+          cell.formula = new Formula(expression, result, { type: 'shared', ref: `${a}:${b}`, si });
+        } else {
+          cell.formula = new Formula('', result, { type: 'shared', si });
+        }
+      }
+    }
+    return this;
+  }
+
+  /** Writes an array formula across a range, anchored at the top-left cell. */
+  arrayFormula(range, expression, results = null) {
+    const [a, b] = range.split(':');
+    const ref = b ? `${a}:${b}` : a;
+    const tl = decodeCell(a);
+    const cell = this.cell(tl.row, tl.col);
+    const firstResult = Array.isArray(results) && results.length ? results[0][0] ?? null : null;
+    cell.formula = new Formula(expression, firstResult, { type: 'array', ref });
+    if (Array.isArray(results)) {
+      const br = decodeCell(b || a);
+      for (let r = tl.row, ri = 0; r <= br.row; r++, ri++) {
+        for (let c = tl.col, ci = 0; c <= br.col; c++, ci++) {
+          if (r === tl.row && c === tl.col) continue;
+          const v = results[ri]?.[ci];
+          if (v !== undefined && v !== null) this.cell(r, c).value = v;
+        }
+      }
+    }
+    return this;
+  }
+
+  /** Attaches a hyperlink to a cell. */
+  setLink(ref, target, options) {
+    const cell = this.cell(ref);
+    cell.hyperlink(target, options);
+    return this;
+  }
+
+  /** Attaches a comment / note to a cell. */
+  setComment(ref, text, options) {
+    this.cell(ref).addComment(text, options);
+    return this;
+  }
+
+  /** @internal yields every cell that carries a hyperlink */
+  *_links() {
+    for (const row of this.#rows.values()) {
+      for (const cell of row.values()) if (cell._link) yield cell;
+    }
+  }
+
+  /** @internal yields every cell that carries a comment */
+  *_comments() {
+    for (const row of this.#rows.values()) {
+      for (const cell of row.values()) if (cell._comment) yield cell;
+    }
+  }
+
+  /** @internal does this sheet have any comments? */
+  get _hasComments() {
+    for (const row of this.#rows.values()) {
+      for (const cell of row.values()) if (cell._comment) return true;
+    }
+    return false;
   }
 
   // --- Column and row properties -----------------------------------------

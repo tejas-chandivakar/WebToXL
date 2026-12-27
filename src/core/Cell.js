@@ -4,6 +4,9 @@ import {
   normalizeFont, normalizeFill, normalizeBorder, normalizeAlignment, mergeStyle,
 } from '../format/style.js';
 import { toArgb } from '../format/color.js';
+import { Formula } from './Formula.js';
+import { Hyperlink } from './Hyperlink.js';
+import { Comment } from './Comment.js';
 
 export const ERROR_VALUES = new Set(['#NULL!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#NUM!', '#N/A']);
 
@@ -58,6 +61,12 @@ export class Cell {
   #numFmt = null;
   /** @type {{ font?:object, fill?:object, border?:object, alignment?:object } | null} */
   #style = null;
+  /** @type {Formula | null} */
+  #formula = null;
+  /** @type {Hyperlink | null} */
+  #link = null;
+  /** @type {Comment | null} */
+  #comment = null;
 
   constructor(row, col, value) {
     this.row = row;
@@ -96,6 +105,16 @@ export class Cell {
   }
 
   set value(input) {
+    if (input instanceof Formula) {
+      this.#formula = input;
+      this.#data = input.result !== null ? normalizeValue(input.result) : null;
+      return;
+    }
+    if (input instanceof Hyperlink) {
+      this.#link = input;
+      if (!this.#data) this.#data = normalizeValue(input.display ?? input.target);
+      return;
+    }
     this.#data = normalizeValue(input);
   }
 
@@ -181,11 +200,68 @@ export class Cell {
   rotate(degrees) { return this.align({ textRotation: degrees }); }
   indent(n) { return this.align({ indent: n }); }
 
+  // --- Formulas -----------------------------------------------------------
+
+  /** Current formula, or null. */
+  get formula() {
+    return this.#formula;
+  }
+
+  /** Attach a formula (string "=A1+B1" or `new Formula(...)`), with a cached result. */
+  set formula(input) {
+    if (input === null || input === undefined) { this.#formula = null; return; }
+    this.#formula = input instanceof Formula ? input : new Formula(String(input));
+    if (this.#formula.result !== null && this.#data === null) {
+      this.#data = normalizeValue(this.#formula.result);
+    }
+  }
+
+  /** Fluent form of `formula`. Optional cached result. */
+  setFormula(expression, result) {
+    this.formula = new Formula(expression, result);
+    return this;
+  }
+
+  // --- Hyperlinks ---------------------------------------------------------
+
+  get link() { return this.#link; }
+  set link(input) {
+    if (input === null || input === undefined) { this.#link = null; return; }
+    this.#link = input instanceof Hyperlink ? input : new Hyperlink(String(input));
+    if (this.#data === null) this.#data = normalizeValue(this.#link.display ?? this.#link.target);
+  }
+
+  /** Fluent form. Also styles as a blue underlined link. */
+  hyperlink(target, options) {
+    this.link = target instanceof Hyperlink ? target : new Hyperlink(target, options);
+    // Link look — only if the cell hasn't been styled yet.
+    if (!this.#style?.font?.color) this.color('#0563C1').underline();
+    return this;
+  }
+
+  // --- Comments / notes ---------------------------------------------------
+
+  get comment() { return this.#comment; }
+  set comment(input) {
+    if (input === null || input === undefined) { this.#comment = null; return; }
+    this.#comment = input instanceof Comment ? input : new Comment(String(input));
+  }
+
+  /** Fluent form of `comment`. */
+  addComment(text, options) {
+    this.comment = text instanceof Comment ? text : new Comment(text, options);
+    return this;
+  }
+
   /** Applies a workbook-level named style. */
   useStyle(workbook, name) {
     const spec = workbook.getStyle(typeof workbook === 'string' ? workbook : name);
     if (spec) this.applyStyle(spec);
     return this;
+  }
+
+  get isEmptyForWriter() {
+    return this.#data === null && this.#formula === null && this.#link === null && this.#comment === null;
   }
 
   /** @internal normalized data for writers */
@@ -197,4 +273,14 @@ export class Cell {
   get _style() {
     return this.#style;
   }
+
+  /** @internal formula for writers */
+  get _formula() { return this.#formula; }
+  /** @internal hyperlink for writers */
+  get _link() { return this.#link; }
+  /** @internal comment for writers */
+  get _comment() { return this.#comment; }
+
+  /** @internal legacy writer field used by the HTML extractor (Phase 3 stashed it before Phase 5). */
+  set _link(v) { this.link = v; }
 }

@@ -31,6 +31,9 @@ export class Workbook {
   #sheets = [];
   /** @type {Map<string, object>} */
   #styles = new Map();
+  /** @type {Array<{ name:string, formula:string, localSheetId?:number, comment?:string, hidden?:boolean }>} */
+  #definedNames = [];
+  #sharedFormulaCounter = 0;
 
   /**
    * @param {object} [options]
@@ -77,6 +80,38 @@ export class Workbook {
   get styleNames() {
     return [...new Set([...this.#styles.keys(), ...Object.keys(BUILT_IN_NAMED_STYLES)])];
   }
+
+  /**
+   * Adds a named range or constant.
+   *   wb.defineName('TaxRate', 'Sheet1!$B$1')
+   *   wb.defineName('Prices',  'Sheet1!$A$1:$A$100', { comment: 'Price column' })
+   *   wb.defineName('Pi',      '3.14159265358979')
+   *   wb.defineName('Local',   'Sheet2!$A$1', { sheet: 'Sheet2' })  // worksheet-scoped
+   */
+  defineName(name, formula, options = {}) {
+    if (!/^[A-Za-z_\\][A-Za-z0-9_.\\]*$/.test(name)) {
+      throw new RangeError(`Defined name "${name}" must start with a letter, underscore or backslash`);
+    }
+    if (name.length > 255) throw new RangeError(`Defined name is longer than 255 characters`);
+    const entry = { name, formula: String(formula).replace(/^=+/, '') };
+    if (options.comment) entry.comment = options.comment;
+    if (options.hidden) entry.hidden = true;
+    if (options.sheet !== undefined) {
+      const idx = this.#sheets.findIndex((s) => s.name.toLowerCase() === String(options.sheet).toLowerCase());
+      if (idx === -1) throw new RangeError(`defineName: sheet "${options.sheet}" not found`);
+      entry.localSheetId = idx;
+    }
+    this.#definedNames.push(entry);
+    return this;
+  }
+
+  /** The defined names in declaration order. */
+  get definedNames() {
+    return this.#definedNames.map((e) => ({ ...e }));
+  }
+
+  /** @internal issues shared-formula indexes */
+  _nextSharedFormulaId() { return this.#sharedFormulaCounter++; }
 
   /** @returns {Worksheet[]} a copy of the sheet list, in tab order */
   get sheets() {

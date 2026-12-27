@@ -6,8 +6,9 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 4 of 17** done (core writer, data types, HTML/JSON/CSV input,
-> and full CSS → Excel styling). Formulas, charts and more are on the way.
+> Status: **Phase 5 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> full CSS → Excel styling, formulas + hyperlinks + notes + defined names).
+> Sheet features, conditional formatting, images and charts are next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -192,3 +193,43 @@ const wb = htmlToWorkbook(htmlAbove);  // header fill, font, colors — all pres
 
 ### Worksheet helpers
 `column(col, {width, hidden, style})` · `columns(array|map)` · `row(n, {height, hidden, style})` · `autoFit(opts?)` · `banded(spec)`.
+
+## Formulas, links and notes (Phase 5)
+
+```js
+import { Workbook, formula, hyperlink, comment } from 'webtoxl';
+
+const wb = new Workbook();
+const ws = wb.addSheet('Sales');
+ws.addRow(['Item', 'Price', 'Qty', 'Total']);
+ws.addRow(['Rice', 1250, 3]);
+ws.setFormula('D2', 'B2*C2', 3750);               // =B2*C2, cached 3750
+ws.setFormula('D3', 'SUM(D2:D2)', 3750);
+
+// Shared formulas: one definition, many cells
+ws.sharedFormula('E2:E10', 'B2*C2', { '0,0': 3750 /* ... */ });
+
+// Array formulas
+ws.arrayFormula('A20:A22', 'ROW(A20:A22)', [[20], [21], [22]]);
+
+// Named ranges — workbook-scoped by default, worksheet-scoped on request
+wb.defineName('TaxRate', 'Sales!$F$1', { comment: 'GST 18%' });
+wb.defineName('Local',  'Sales!$A$1', { sheet: 'Sales' });
+
+// Hyperlinks: URL, mailto:, tel:, file:, "Sheet!A1", or a defined name
+ws.cell('A4').hyperlink('https://example.com', { tooltip: 'Docs' });
+ws.cell('A5').hyperlink('mailto:hi@example.com');
+ws.cell('A6').hyperlink('Sales!D3', { display: 'Jump to total' });
+
+// Notes (yellow sticky comments)
+ws.setComment('D3', 'Please double-check.\nTax rate?', { author: 'Tejas' });
+```
+
+### Cell helpers
+`setFormula(expr, cached?)` · `formula = (string|Formula)` · `hyperlink(target, {display, tooltip})` · `link = …` · `addComment(text, {author, width, height})` · `comment = …`.
+
+### Worksheet helpers
+`setFormula(ref, expr, cached?)` · `sharedFormula(range, expr, results)` · `arrayFormula(range, expr, results)` · `setLink(ref, target, opts)` · `setComment(ref, text, opts)`.
+
+### Workbook helpers
+`defineName(name, formula, {sheet, comment, hidden})` · `definedNames`.

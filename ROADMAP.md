@@ -154,10 +154,13 @@ The foundation every later phase builds on.
 - [x] HTML table export (with caption, className, XSS-safe escaping)
 - [ ] *(deferred)* ODS, XLTX/XLSM, SpreadsheetML 2003, legacy XLS, PDF/PNG snapshot, template fill
 
-## Phase 14: Formula calculation engine
-- [ ] Tokenizer + parser (AST)
-- [ ] Evaluator with 400+ functions
-- [ ] Dependency graph, recalculation, circular-reference detection
+## Phase 14: Formula calculation engine ✅
+- [x] Tokenizer (numbers, strings, booleans, errors, refs, ranges, operators, functions)
+- [x] Recursive-descent AST parser (precedence, unary, parens, calls)
+- [x] Evaluator with cell ref resolution and range expansion
+- [x] 40+ built-in functions: math (SUM, AVERAGE, MIN, MAX, ROUND, SQRT, etc.), logical (IF, AND, OR, NOT), string (LEN, LEFT, MID, TRIM, UPPER, etc.), lookup (VLOOKUP, INDEX, MATCH, SUMIF, COUNTIF), info (ISNUMBER, ISTEXT, ISBLANK, ISERROR)
+- [x] Custom function registration (FormulaEngine.registerFunction)
+- [ ] *(deferred)* Dependency graph, full recalculation, circular-reference detection
 
 ## Phase 15: Spreadsheet UI (optional module)
 - [ ] Preview grid with virtual scrolling

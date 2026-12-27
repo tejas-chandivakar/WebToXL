@@ -6,12 +6,13 @@ WebToXL is a zero-dependency JavaScript library that writes real `.xlsx` files
 in the browser, Node.js, Deno and Bun. It is a clean-room implementation of the
 Office Open XML (ECMA-376) format.
 
-> Status: **Phase 13 of 17** done (core writer, data types, HTML/JSON/CSV input,
+> Status: **Phase 14 of 17** done (core writer, data types, HTML/JSON/CSV input,
 > full CSS → Excel styling, formulas + hyperlinks + notes + defined names,
 > freeze/split panes, tables, validation, grouping, hidden sheets,
 > conditional formatting, images, charts, protection, print setup,
-> DEFLATE compression, XLSX reader, CSV/TSV/JSON/Markdown/HTML export).
-> Formula engine is next.
+> DEFLATE compression, XLSX reader, CSV/TSV/JSON/Markdown/HTML export,
+> formula calculation engine).
+> Spreadsheet UI is next.
 > See [ROADMAP.md](ROADMAP.md).
 
 ## Quick start
@@ -438,4 +439,21 @@ toTsv(ws);                  // tab-separated
 toMarkdown(ws);              // '| Name | Age |\n| --- | --- |\n...'
 toJsonRecords(ws);           // [{ Name: 'Alice', Age: 30 }]
 toHtmlTable(ws, { caption: 'People' }); // '<table>...'
+```
+
+## Formula engine (Phase 14)
+
+```js
+import { FormulaEngine } from 'webtoxl';
+
+const data = { '1,1': 10, '1,2': 20, '2,1': 30 };
+const engine = new FormulaEngine((row, col) => data[`${row},${col}`] ?? null);
+
+engine.calculate('=SUM(A1:B1)');       // 30
+engine.calculate('=IF(A1>5,"big","small")'); // 'big'
+engine.calculate('=VLOOKUP(10,A1:B2,2,FALSE)'); // 20
+
+FormulaEngine.registerFunction('DOUBLE', (args) => args[0] * 2);
+engine.calculate('=DOUBLE(21)');       // 42
+FormulaEngine.functions;               // ['SUM', 'AVERAGE', ...]
 ```

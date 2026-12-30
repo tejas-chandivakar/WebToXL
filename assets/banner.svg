@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="300" rx="12" fill="url(#bg)"/>
+
+  <!-- Subtle grid pattern -->
+  <g opacity="0.04" stroke="#94a3b8" stroke-width="1">
+    <line x1="0" y1="60" x2="1200" y2="60"/>
+    <line x1="0" y1="120" x2="1200" y2="120"/>
+    <line x1="0" y1="180" x2="1200" y2="180"/>
+    <line x1="0" y1="240" x2="1200" y2="240"/>
+    <line x1="150" y1="0" x2="150" y2="300"/>
+    <line x1="300" y1="0" x2="300" y2="300"/>
+    <line x1="450" y1="0" x2="450" y2="300"/>
+    <line x1="600" y1="0" x2="600" y2="300"/>
+    <line x1="750" y1="0" x2="750" y2="300"/>
+    <line x1="900" y1="0" x2="900" y2="300"/>
+    <line x1="1050" y1="0" x2="1050" y2="300"/>
+  </g>
+
+  <!-- Decorative cells (spreadsheet vibe) -->
+  <g opacity="0.08">
+    <rect x="40" y="30" width="120" height="36" rx="4" fill="#22d3ee"/>
+    <rect x="40" y="72" width="120" height="36" rx="4" fill="#818cf8"/>
+    <rect x="40" y="114" width="120" height="36" rx="4" fill="#22d3ee"/>
+    <rect x="168" y="30" width="90" height="36" rx="4" fill="#818cf8"/>
+    <rect x="168" y="72" width="90" height="36" rx="4" fill="#34d399"/>
+    <rect x="168" y="114" width="90" height="36" rx="4" fill="#818cf8"/>
+  </g>
+
+  <!-- Decorative cells right side -->
+  <g opacity="0.08">
+    <rect x="980" y="160" width="100" height="32" rx="4" fill="#34d399"/>
+    <rect x="980" y="198" width="100" height="32" rx="4" fill="#818cf8"/>
+    <rect x="980" y="236" width="100" height="32" rx="4" fill="#22d3ee"/>
+    <rect x="1088" y="160" width="80" height="32" rx="4" fill="#818cf8"/>
+    <rect x="1088" y="198" width="80" height="32" rx="4" fill="#22d3ee"/>
+    <rect x="1088" y="236" width="80" height="32" rx="4" fill="#34d399"/>
+  </g>
+
+  <!-- Excel icon -->
+  <g transform="translate(320, 80)">
+    <rect width="56" height="56" rx="8" fill="url(#green)"/>
+    <text x="28" y="39" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="30" font-weight="800" fill="#0f172a">X</text>
+  </g>
+
+  <!-- Title -->
+  <text x="395" y="118" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="800" fill="white" letter-spacing="-1">
+    WebToXL
+  </text>
+
+  <!-- Tagline -->
+  <text x="324" y="165" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#94a3b8" letter-spacing="0.5">
+    Turn any web data into Excel. Zero dependencies.
+  </text>
+
+  <!-- Feature pills -->
+  <g transform="translate(324, 190)">
+    <rect width="85" height="28" rx="14" fill="#22d3ee" fill-opacity="0.15" stroke="#22d3ee" stroke-opacity="0.3" stroke-width="1"/>
+    <text x="42" y="19" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#22d3ee">Browser</text>
+
+    <rect x="95" width="80" height="28" rx="14" fill="#818cf8" fill-opacity="0.15" stroke="#818cf8" stroke-opacity="0.3" stroke-width="1"/>
+    <text x="135" y="19" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#818cf8">Node.js</text>
+
+    <rect x="185" width="66" height="28" rx="14" fill="#34d399" fill-opacity="0.15" stroke="#34d399" stroke-opacity="0.3" stroke-width="1"/>
+    <text x="218" y="19" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#34d399">Deno</text>
+
+    <rect x="261" width="60" height="28" rx="14" fill="#fb923c" fill-opacity="0.15" stroke="#fb923c" stroke-opacity="0.3" stroke-width="1"/>
+    <text x="291" y="19" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#fb923c">Bun</text>
+
+    <rect x="331" width="62" height="28" rx="14" fill="#f472b6" fill-opacity="0.15" stroke="#f472b6" stroke-opacity="0.3" stroke-width="1"/>
+    <text x="362" y="19" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600" fill="#f472b6">ESM</text>
+  </g>
+
+  <!-- Stats at bottom -->
+  <g transform="translate(324, 245)">
+    <text font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#64748b">
+      <tspan fill="#34d399" font-weight="700">301</tspan>
+      <tspan> tests</tspan>
+      <tspan dx="20" fill="#64748b">|</tspan>
+      <tspan dx="20" fill="#22d3ee" font-weight="700">18</tspan>
+      <tspan> phases</tspan>
+      <tspan dx="20" fill="#64748b">|</tspan>
+      <tspan dx="20" fill="#818cf8" font-weight="700">0</tspan>
+      <tspan> dependencies</tspan>
+      <tspan dx="20" fill="#64748b">|</tspan>
+      <tspan dx="20" fill="#fb923c" font-weight="700">ECMA-376</tspan>
+      <tspan> compliant</tspan>
+    </text>
+  </g>
+</svg>
